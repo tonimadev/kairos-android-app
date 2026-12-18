@@ -255,6 +255,12 @@ class KairosComplicationService : ComplicationDataSourceService() {
             val maxRange = 1440f
             val minRange = 0f
             val value = minutesUntil.toFloat().coerceIn(minRange, maxRange)
+            val labelText =
+                when {
+                    minutesUntil >= 1440L -> "${minutesUntil / 1440L}d"
+                    minutesUntil >= 60L -> "${minutesUntil / 60L}h"
+                    else -> "${minutesUntil.coerceAtLeast(0L)}m"
+                }
 
             RangedValueComplicationData
                 .Builder(
@@ -265,7 +271,7 @@ class KairosComplicationService : ComplicationDataSourceService() {
                         PlainComplicationText
                             .Builder(getString(coreR.string.complication_long_text_description_event))
                             .build(),
-                ).setText(PlainComplicationText.Builder("${minutesUntil}m").build())
+                ).setText(PlainComplicationText.Builder(labelText).build())
                 .setTitle(PlainComplicationText.Builder(nextEvent.title).build())
                 .setTapAction(tapAction)
                 .build()

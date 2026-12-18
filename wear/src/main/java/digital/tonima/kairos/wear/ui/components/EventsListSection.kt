@@ -46,7 +46,7 @@ fun ScalingLazyListScope.eventsListItems(
         return
     }
 
-    items(events.sortedBy { it.startTime }) { event ->
+    items(events.sortedBy { it.startTime }, key = { it.uniqueIntentId }) { event ->
         EventListRow(event, isGlobalAlarmEnabled, onEventToggle)
     }
 }

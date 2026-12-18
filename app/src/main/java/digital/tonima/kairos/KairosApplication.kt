@@ -1,7 +1,9 @@
 package digital.tonima.kairos
 
 import android.app.Application
-import android.os.Build
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import androidx.work.Constraints
@@ -21,6 +23,7 @@ import digital.tonima.core.service.AlarmSchedulingWorker
 import digital.tonima.core.utils.DeviceInfoUtils
 import digital.tonima.core.utils.NotificationHelper
 import digital.tonima.kairos.core.ads.consent.AdsConsent
+import digital.tonima.kairos.receivers.WakeUpReceiver
 import digital.tonima.kairos.service.CalendarChangeObserver
 import digital.tonima.kairos.service.PhoneEventSyncWorker.Companion.enqueuePeriodic
 import kotlinx.coroutines.CoroutineScope
@@ -83,6 +86,12 @@ class KairosApplication :
             "Kairos running in: ${DeviceInfoUtils.getProfileDescription(this)}"
         }
 
+        ContextCompat.registerReceiver(
+            this,
+            WakeUpReceiver(),
+            IntentFilter(Intent.ACTION_USER_PRESENT),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
         setupRecurringWork()
         enqueuePeriodic(this)
         try {
@@ -101,9 +110,6 @@ class KairosApplication :
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            setupRecurringWork()
-        }
     }
 
     private fun setupLogger() {

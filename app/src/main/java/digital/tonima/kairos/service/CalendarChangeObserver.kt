@@ -71,6 +71,7 @@ object CalendarChangeObserver {
                 logcat(
                     LogPriority.ERROR,
                 ) { "CalendarChangeObserver: failed to register observer: ${t.localizedMessage}" }
+                handlerThread.quitSafely()
             }
         }
     }
@@ -82,6 +83,7 @@ object CalendarChangeObserver {
 
     private fun tryEnqueueSync() {
         UpcomingEventWidgetRefresh.refreshNow(appContext)
+        digital.tonima.kairos.ui.widget.DailyBriefingWidget.refreshAll(appContext)
         val hasPerm =
             ContextCompat
                 .checkSelfPermission(

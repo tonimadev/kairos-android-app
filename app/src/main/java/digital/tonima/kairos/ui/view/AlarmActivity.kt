@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
@@ -62,6 +63,7 @@ class AlarmActivity : ComponentActivity() {
     lateinit var alarmBannerAdUnitId: String
 
     private val viewModel: AlarmViewModel by viewModels()
+    private var alarmStopped = false
 
     private val finishReceiver =
         object : BroadcastReceiver() {
@@ -78,42 +80,20 @@ class AlarmActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         setShowWhenLocked(true)
         setTurnScreenOn(true)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         super.onCreate(savedInstanceState)
 
-        proUserProvider.refresh()
-
-        viewModel.handleIntent(
-            AlarmIntent.Init(
-                eventTitle =
-                    intent.getStringExtra(AlarmReceiver.EXTRA_EVENT_TITLE)
-                        ?: getString(R.string.upcoming_event),
-                uniqueId = intent.getIntExtra(AlarmReceiver.EXTRA_UNIQUE_ID, -1),
-                eventId = intent.getLongExtra(AlarmReceiver.EXTRA_EVENT_ID, -1L),
-                startTime = intent.getLongExtra(AlarmReceiver.EXTRA_EVENT_START_TIME, -1L),
-                meetingUrl = intent.getStringExtra(AlarmReceiver.EXTRA_MEETING_URL),
-                eventLocation = intent.getStringExtra(AlarmReceiver.EXTRA_EVENT_LOCATION),
-                eventEndTime = intent.getLongExtra(AlarmReceiver.EXTRA_EVENT_END_TIME, -1L),
-            ),
-        )
-
-        // Opened by the fallback notification because the system blocked starting the alarm
-        // service from the background: now that this screen is visible, start the sound here.
-        if (savedInstanceState == null &&
-            intent.getBooleanExtra(AlarmSoundAndVibrateService.EXTRA_START_ALARM_SOUND, false)
-        ) {
-            AlarmSoundAndVibrateService.startAlarm(
-                this,
-                intent.getStringExtra(AlarmReceiver.EXTRA_EVENT_TITLE),
-                intent.getIntExtra(AlarmReceiver.EXTRA_UNIQUE_ID, -1),
-                intent.getLongExtra(AlarmReceiver.EXTRA_EVENT_ID, -1L),
-                intent.getLongExtra(AlarmReceiver.EXTRA_EVENT_START_TIME, -1L),
-                intent.getStringExtra(AlarmReceiver.EXTRA_MEETING_URL),
-                intent.getStringExtra(AlarmReceiver.EXTRA_EVENT_LOCATION),
-                intent.getLongExtra(AlarmReceiver.EXTRA_EVENT_END_TIME, -1L),
-            )
+        val filter = IntentFilter(AlarmSoundAndVibrateService.ACTION_FINISH_ALARM_ACTIVITY)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(finishReceiver, filter, RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(finishReceiver, filter)
         }
 
+        proUserProvider.refresh()
+        initFromIntent(intent, startSoundIfRequested = savedInstanceState == null)
         collectSideEffects()
 
         setContent {
@@ -280,9 +260,11 @@ class AlarmActivity : ComponentActivity() {
                 state.sideEffects.forEach { effect ->
                     when (effect) {
                         AlarmSideEffect.FinishScreen -> {
+                            alarmStopped = true
                             AlarmSoundAndVibrateService.stopAlarm(
                                 this@AlarmActivity,
                                 Analytics.SOURCE_ACTIVITY,
+                                viewModel.uiState.value.uniqueId,
                             )
                             viewModel.onSideEffectConsumed(effect)
                             finish()
@@ -339,32 +321,60 @@ class AlarmActivity : ComponentActivity() {
         }
     }
 
-    override fun onStart() {
-        super.onStart()
-        val filter = IntentFilter(AlarmSoundAndVibrateService.ACTION_FINISH_ALARM_ACTIVITY)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(finishReceiver, filter, RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("UnspecifiedRegisterReceiverFlag")
-            registerReceiver(finishReceiver, filter)
-        }
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        alarmStopped = false
+        initFromIntent(intent, startSoundIfRequested = true)
     }
 
-    override fun onStop() {
-        super.onStop()
-        try {
-            unregisterReceiver(finishReceiver)
-        } catch (e: IllegalArgumentException) {
-            logcat {
-                e.stackTraceToString()
-            }
+    private fun initFromIntent(
+        intent: Intent,
+        startSoundIfRequested: Boolean,
+    ) {
+        viewModel.handleIntent(
+            AlarmIntent.Init(
+                eventTitle =
+                    intent.getStringExtra(AlarmReceiver.EXTRA_EVENT_TITLE)
+                        ?: getString(R.string.upcoming_event),
+                uniqueId = intent.getIntExtra(AlarmReceiver.EXTRA_UNIQUE_ID, -1),
+                eventId = intent.getLongExtra(AlarmReceiver.EXTRA_EVENT_ID, -1L),
+                startTime = intent.getLongExtra(AlarmReceiver.EXTRA_EVENT_START_TIME, -1L),
+                meetingUrl = intent.getStringExtra(AlarmReceiver.EXTRA_MEETING_URL),
+                eventLocation = intent.getStringExtra(AlarmReceiver.EXTRA_EVENT_LOCATION),
+                eventEndTime = intent.getLongExtra(AlarmReceiver.EXTRA_EVENT_END_TIME, -1L),
+            ),
+        )
+
+        if (startSoundIfRequested &&
+            intent.getBooleanExtra(AlarmSoundAndVibrateService.EXTRA_START_ALARM_SOUND, false)
+        ) {
+            AlarmSoundAndVibrateService.startAlarm(
+                this,
+                intent.getStringExtra(AlarmReceiver.EXTRA_EVENT_TITLE),
+                intent.getIntExtra(AlarmReceiver.EXTRA_UNIQUE_ID, -1),
+                intent.getLongExtra(AlarmReceiver.EXTRA_EVENT_ID, -1L),
+                intent.getLongExtra(AlarmReceiver.EXTRA_EVENT_START_TIME, -1L),
+                intent.getStringExtra(AlarmReceiver.EXTRA_MEETING_URL),
+                intent.getStringExtra(AlarmReceiver.EXTRA_EVENT_LOCATION),
+                intent.getLongExtra(AlarmReceiver.EXTRA_EVENT_END_TIME, -1L),
+            )
         }
     }
 
     override fun onDestroy() {
         super.onDestroy()
-        if (viewModel.didUserStopAlarm) {
-            AlarmSoundAndVibrateService.stopAlarm(this)
+        try {
+            unregisterReceiver(finishReceiver)
+        } catch (e: IllegalArgumentException) {
+            logcat { e.stackTraceToString() }
+        }
+        if (viewModel.didUserStopAlarm && !alarmStopped) {
+            AlarmSoundAndVibrateService.stopAlarm(
+                this,
+                Analytics.SOURCE_ACTIVITY,
+                viewModel.uiState.value.uniqueId,
+            )
         }
     }
 }

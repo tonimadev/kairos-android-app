@@ -79,6 +79,31 @@ class EventAlarmSchedulerImplTest {
         every { mockPrefsRepo.getAlarmOffsetMinutes() } returns flowOf(alarmOffsetMinutes)
         every { mockPrefsRepo.isSkipWeekendsEnabled() } returns flowOf(skipWeekends)
         every { mockPrefsRepo.getSnoozeTimeMinutes() } returns flowOf(snoozeTimeMinutes)
+        every { mockPrefsRepo.observeAllPreferences() } returns
+            flowOf(
+                digital.tonima.core.repository.RawAppPreferences(
+                    isGlobalAlarmEnabled = true,
+                    vibrateOnly = false,
+                    allDayAlarmsEnabled = allDayAlarmsEnabled,
+                    allDayAlarmHour = allDayAlarmHour,
+                    alarmOffsetMinutes = alarmOffsetMinutes,
+                    isLocationAlarmEnabled = false,
+                    preferredTransportMode = "driving",
+                    enabledCalendarIds = emptySet(),
+                    snoozeTimeMinutes = snoozeTimeMinutes,
+                    autostartSuggestionDismissed = false,
+                    disabledEventIds = emptySet(),
+                    disabledSeriesIds = emptySet(),
+                    vibrateOnlyEventIds = emptySet(),
+                    exactAlarmPermissionSkipped = false,
+                    fullScreenIntentPermissionSkipped = false,
+                    skipWeekendsEnabled = skipWeekends,
+                    autoDismissMinutes = 10,
+                    isTemperatureInCelsius = true,
+                    isAutoJoinEnabled = false,
+                    isAutoFocusModeEnabled = false,
+                ),
+            )
     }
 
     private fun createScheduler() =
@@ -517,6 +542,23 @@ class EventAlarmSchedulerImplTest {
         scheduler.cancelAlarmsNotIn(listOf(event.copy(id = 9L)))
 
         assertEquals(listOf(event.copy(id = 9L).uniqueIntentId), scheduledIds())
+    }
+
+    @Test
+    fun `scheduling on a weekend with skipWeekends enabled cancels existing alarm`() {
+        val saturday =
+            java.time.LocalDate.of(2026, 5, 16)
+                .atTime(10, 0)
+                .atZone(ZoneId.systemDefault())
+                .toInstant()
+                .toEpochMilli()
+        val event = Event(id = 77L, title = "Weekend Sync", startTime = saturday)
+        createScheduler().schedule(event)
+        assertTrue(scheduledIds().contains(event.uniqueIntentId))
+
+        stubSchedulerPreferences(skipWeekends = true)
+        createScheduler().schedule(event)
+        assertTrue(scheduledIds().isEmpty())
     }
 
     private fun scheduledIds() =

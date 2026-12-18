@@ -197,7 +197,7 @@ class AlarmReceiverTest {
     // region Auto join
 
     @Test
-    fun `auto join opens the meeting url instead of ringing`() {
+    fun `auto join opens the meeting url and still starts alarm on Android 10 plus`() {
         every { preferences.isAutoJoinEnabled() } returns flowOf(true)
 
         deliver(alarmIntent())
@@ -205,7 +205,7 @@ class AlarmReceiverTest {
         val opened = shadowOf(app).nextStartedActivity
         assertEquals(Intent.ACTION_VIEW, opened.action)
         assertEquals(MEETING_URL, opened.dataString)
-        assertNull("Auto join must not ring the alarm", nextStartedService())
+        assertNotNull("On API 29+, BAL blocks background startActivity so alarm must still ring", nextStartedService())
         verify { analytics.logEvent(Analytics.EVENT_JOIN_MEETING) }
     }
 
@@ -293,8 +293,10 @@ class AlarmReceiverTest {
         )
 
         assertEquals(AlarmSoundAndVibrateService.ACTION_STOP_ALARM, nextStartedService()!!.action)
-        verify { scheduler.scheduleSnooze("Daily standup", UNIQUE_ID, EVENT_ID, START_TIME, MEETING_URL) }
-        coVerify { preferences.incrementSnoozeCount() }
+        verify(timeout = 5_000) {
+            scheduler.scheduleSnooze("Daily standup", UNIQUE_ID, EVENT_ID, START_TIME, MEETING_URL)
+        }
+        coVerify(timeout = 5_000) { preferences.incrementSnoozeCount() }
         verify { analytics.logEvent(Analytics.EVENT_ALARM_SNOOZE, any()) }
     }
 
@@ -308,7 +310,7 @@ class AlarmReceiverTest {
         )
 
         verify(exactly = 0) { analytics.logEvent(Analytics.EVENT_ALARM_SNOOZE, any()) }
-        verify { scheduler.scheduleSnooze("", UNIQUE_ID, -1L, -1L, null) }
+        verify(timeout = 5_000) { scheduler.scheduleSnooze("", UNIQUE_ID, -1L, -1L, null) }
     }
 
     @Test
@@ -321,7 +323,7 @@ class AlarmReceiverTest {
             },
         )
 
-        verify { scheduler.scheduleSnooze(any(), UNIQUE_ID, any(), any(), any(), "Room 42", END_TIME) }
+        verify(timeout = 5_000) { scheduler.scheduleSnooze(any(), UNIQUE_ID, any(), any(), any(), "Room 42", END_TIME) }
     }
 
     @Test
@@ -330,7 +332,7 @@ class AlarmReceiverTest {
 
         deliver(Intent(AlarmReceiver.ACTION_SNOOZE).putExtra(AlarmReceiver.EXTRA_UNIQUE_ID, UNIQUE_ID))
 
-        verify { scheduler.scheduleSnooze(any(), UNIQUE_ID, any(), any(), any()) }
+        verify(timeout = 5_000) { scheduler.scheduleSnooze(any(), UNIQUE_ID, any(), any(), any()) }
     }
 
     @Test

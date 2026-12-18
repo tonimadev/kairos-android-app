@@ -95,4 +95,17 @@ class AlarmSoundAndVibrateServiceTest {
 
         AlarmSoundAndVibrateService.startAlarm(context = brokenContext, eventTitle = "Standup", uniqueId = 1)
     }
+
+    @Test
+    fun `stopAlarm blocked from starting in the background falls back without crashing`() {
+        val blockedContext =
+            object : ContextWrapper(context) {
+                override fun startService(service: Intent): ComponentName =
+                    throw ForegroundServiceStartNotAllowedException("startService() not allowed")
+
+                override fun stopService(name: Intent): Boolean = true
+            }
+
+        AlarmSoundAndVibrateService.stopAlarm(context = blockedContext, uniqueId = 7)
+    }
 }

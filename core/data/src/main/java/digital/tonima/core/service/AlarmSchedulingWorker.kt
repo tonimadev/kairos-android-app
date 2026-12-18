@@ -5,8 +5,10 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import androidx.annotation.VisibleForTesting
+import androidx.core.app.NotificationCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
+import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -21,6 +23,7 @@ import digital.tonima.core.utils.LocalizedDateTime
 import digital.tonima.core.utils.NotificationHelper
 import digital.tonima.kairos.core.R.string
 import digital.tonima.kairos.core.model.Event
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
@@ -50,6 +53,17 @@ class AlarmSchedulingWorker
         private val calculateDepartureTimeUseCase: CalculateDepartureTimeUseCase,
         private val ringerModeRepository: RingerModeRepository,
     ) : CoroutineWorker(appContext, workerParams) {
+        override suspend fun getForegroundInfo(): ForegroundInfo {
+            val notification =
+                NotificationCompat.Builder(applicationContext, NotificationHelper.CHANNEL_DAILY_BRIEFING)
+                    .setSmallIcon(applicationContext.applicationInfo.icon)
+                    .setContentTitle(applicationContext.getString(string.event_alarm))
+                    .setPriority(NotificationCompat.PRIORITY_LOW)
+                    .setSilent(true)
+                    .build()
+            return ForegroundInfo(FOREGROUND_NOTIFICATION_ID, notification)
+        }
+
         override suspend fun doWork(): Result =
             withContext(Dispatchers.IO) {
                 logcat { "Worker iniciado para verificação periódica." }
@@ -63,7 +77,8 @@ class AlarmSchedulingWorker
 
                     val isGlobalAlarmEnabled = appPreferencesRepository.isGlobalAlarmEnabled().firstOrNull() ?: true
                     if (!isGlobalAlarmEnabled) {
-                        logcat(LogPriority.INFO) { "Alarmes globais estão desativados. Worker encerrando sem agendar." }
+                        logcat(LogPriority.INFO) { "Alarmes globais estão desativados. Cancelando alarmes." }
+                        scheduler.cancelAlarmsNotIn(emptyList())
                         return@withContext Result.success()
                     }
 
@@ -79,13 +94,9 @@ class AlarmSchedulingWorker
                         getEventsForMonthUseCase.invoke(
                             YearMonth.now().plusMonths(1).atDay(1).toEpochDay(),
                         )
-                    val allUpcomingEvents = currentMonthEvents + nextMonthEvents
+                    val allUpcomingEvents = (currentMonthEvents + nextMonthEvents).distinctBy { it.uniqueIntentId }
 
                     logcat { "Encontrados ${allUpcomingEvents.size} eventos no total para os próximos 2 meses." }
-
-                    // Alarms of events that were deleted, moved or whose calendar was turned off
-                    // would otherwise still ring at the old time.
-                    scheduler.cancelAlarmsNotIn(allUpcomingEvents)
 
                     val disabledInstanceIds = appPreferencesRepository.getDisabledEventIds().firstOrNull() ?: emptySet()
                     val disabledSeriesIds = appPreferencesRepository.getDisabledSeriesIds().firstOrNull() ?: emptySet()
@@ -95,6 +106,7 @@ class AlarmSchedulingWorker
                         now +
                             TimeUnit.DAYS.toMillis(7) +
                             TimeUnit.MINUTES.toMillis(offsetMinutes)
+                    val travelWindowEnd = now + TimeUnit.HOURS.toMillis(DEPARTURE_LOOKAHEAD_HOURS)
                     val sdf = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault())
 
                     logcat {
@@ -102,33 +114,35 @@ class AlarmSchedulingWorker
                             "${sdf.format(Date(now))} até ${sdf.format(Date(scheduleWindowEnd))}"
                     }
 
-                    val eventsToSchedule =
-                        allUpcomingEvents
-                            .filter { event ->
-                                if (event.isAllDay) {
-                                    if (!allDayAlarmsEnabled) return@filter false
+                    val enabledEvents =
+                        allUpcomingEvents.filter { event ->
+                            val isInstanceDisabled = disabledInstanceIds.contains(event.uniqueIntentId.toString())
+                            val isSeriesDisabled = disabledSeriesIds.contains(event.id.toString())
+                            !isInstanceDisabled && !isSeriesDisabled && (!event.isAllDay || allDayAlarmsEnabled)
+                        }
 
-                                    val eventDate =
-                                        Instant.ofEpochMilli(event.startTime)
-                                            .atZone(ZoneId.of("UTC"))
-                                            .toLocalDate()
-                                    val alarmFireTime =
-                                        eventDate
-                                            .atTime(LocalTime.of(allDayAlarmHour, 0))
-                                            .atZone(ZoneId.systemDefault())
-                                            .toInstant()
-                                            .toEpochMilli()
-                                    alarmFireTime in (now + 1)..scheduleWindowEnd
-                                } else {
-                                    val alarmFireTime = event.startTime - TimeUnit.MINUTES.toMillis(offsetMinutes)
-                                    alarmFireTime in (now + 1)..scheduleWindowEnd
-                                }
+                    // Cancel alarms for deleted, moved, filtered, or newly disabled events.
+                    scheduler.cancelAlarmsNotIn(enabledEvents)
+
+                    val eventsToSchedule =
+                        enabledEvents.filter { event ->
+                            if (event.isAllDay) {
+                                val eventDate =
+                                    Instant.ofEpochMilli(event.startTime)
+                                        .atZone(ZoneId.of("UTC"))
+                                        .toLocalDate()
+                                val alarmFireTime =
+                                    eventDate
+                                        .atTime(LocalTime.of(allDayAlarmHour, 0))
+                                        .atZone(ZoneId.systemDefault())
+                                        .toInstant()
+                                        .toEpochMilli()
+                                alarmFireTime in (now + 1)..scheduleWindowEnd
+                            } else {
+                                val alarmFireTime = event.startTime - TimeUnit.MINUTES.toMillis(offsetMinutes)
+                                alarmFireTime in (now + 1)..scheduleWindowEnd
                             }
-                            .filter { event ->
-                                val isInstanceDisabled = disabledInstanceIds.contains(event.uniqueIntentId.toString())
-                                val isSeriesDisabled = disabledSeriesIds.contains(event.id.toString())
-                                !isInstanceDisabled && !isSeriesDisabled
-                            }
+                        }
 
                     if (eventsToSchedule.isEmpty()) {
                         logcat(LogPriority.INFO) { "Nenhum evento encontrado para agendar nesta janela de tempo." }
@@ -138,7 +152,11 @@ class AlarmSchedulingWorker
 
                         eventsToSchedule.forEach { event ->
                             var triggerTime: Long? = null
-                            if (isAiUser && event.location != null) {
+                            if (isAiUser &&
+                                !event.isAllDay &&
+                                !event.location.isNullOrBlank() &&
+                                event.startTime in now..travelWindowEnd
+                            ) {
                                 logcat {
                                     "Dynamic Traffic Watch: Calculando " +
                                         "tempo de deslocamento para '${event.title}'"
@@ -164,6 +182,8 @@ class AlarmSchedulingWorker
                     }
                     logcat { "Worker concluído com sucesso." }
                     Result.success()
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     logcat(LogPriority.ERROR) { "Worker falhou com uma exceção: ${e.localizedMessage}" }
                     Result.failure()
@@ -185,7 +205,11 @@ class AlarmSchedulingWorker
                 batteryStatus?.let { intent ->
                     val level: Int = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
                     val scale: Int = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-                    (level * 100 / scale.toFloat()).toInt()
+                    if (level >= 0 && scale > 0) {
+                        (level * 100 / scale.toFloat()).toInt()
+                    } else {
+                        100
+                    }
                 } ?: 100
 
             val isCharging: Boolean =
@@ -222,6 +246,9 @@ class AlarmSchedulingWorker
         }
 
         companion object {
+            private const val FOREGROUND_NOTIFICATION_ID = 0xA1A5C
+            private const val DEPARTURE_LOOKAHEAD_HOURS = 4L
+
             @VisibleForTesting
             internal fun selectEventForHealthCheck(events: List<Event>): Event? = events.minByOrNull { it.startTime }
         }

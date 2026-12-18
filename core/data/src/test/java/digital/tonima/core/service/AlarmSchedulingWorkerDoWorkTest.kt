@@ -393,4 +393,20 @@ class AlarmSchedulingWorkerDoWorkTest {
     private fun hours(value: Long) = TimeUnit.HOURS.toMillis(value)
 
     private fun minutes(value: Long) = TimeUnit.MINUTES.toMillis(value)
+
+    @Test
+    fun `getForegroundInfo returns valid ForegroundInfo for expedited execution`() =
+        runTest {
+            org.junit.Assert.assertNotNull(worker().getForegroundInfo())
+        }
+
+    @Test
+    fun `disabling global alarms cancels all previously scheduled alarms`() =
+        runTest {
+            every { preferences.isGlobalAlarmEnabled() } returns flowOf(false)
+
+            assertEquals(ListenableWorker.Result.success(), worker().doWork())
+
+            verify(exactly = 1) { scheduler.cancelAlarmsNotIn(emptyList()) }
+        }
 }

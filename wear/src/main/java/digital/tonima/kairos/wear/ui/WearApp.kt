@@ -118,12 +118,16 @@ fun WearApp(
                     item {
                         WearOsPermissionsScreenContent(
                             onSettingsClick = {
-                                context.startActivity(
-                                    Intent(
-                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                        Uri.fromParts("package", context.packageName, null),
-                                    ),
-                                )
+                                try {
+                                    context.startActivity(
+                                        Intent(
+                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                            Uri.fromParts("package", context.packageName, null),
+                                        ),
+                                    )
+                                } catch (_: android.content.ActivityNotFoundException) {
+                                    // Settings app unavailable on this Wear image.
+                                }
                             },
                             onRetryClick = { standardPermissionState.launchMultiplePermissionRequest() },
                         )

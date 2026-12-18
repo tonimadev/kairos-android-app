@@ -14,6 +14,7 @@ import digital.tonima.core.analytics.CrashReporter
 import digital.tonima.core.repository.AppPreferencesRepository
 import digital.tonima.core.service.AlarmSchedulingWorker
 import digital.tonima.core.service.DailyBriefingWorker
+import digital.tonima.kairos.ui.widget.UpcomingEventWidgetRefresh
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,7 +42,9 @@ class WakeUpReceiver : BroadcastReceiver() {
 
         if (action == Intent.ACTION_BOOT_COMPLETED ||
             action == Intent.ACTION_MY_PACKAGE_REPLACED ||
-            action == android.app.AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED
+            action == android.app.AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED ||
+            action == Intent.ACTION_TIME_CHANGED ||
+            action == Intent.ACTION_TIMEZONE_CHANGED
         ) {
             logcat { "WakeUpReceiver: Reprogramming alarms after $action" }
             val workRequest = OneTimeWorkRequestBuilder<AlarmSchedulingWorker>().build()
@@ -50,6 +53,7 @@ class WakeUpReceiver : BroadcastReceiver() {
                 REPLACE,
                 workRequest,
             )
+            UpcomingEventWidgetRefresh.refreshNow(context.applicationContext)
         }
 
         if (action == Intent.ACTION_USER_PRESENT) {

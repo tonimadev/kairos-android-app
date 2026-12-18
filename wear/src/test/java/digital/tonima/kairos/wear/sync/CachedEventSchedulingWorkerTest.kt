@@ -250,6 +250,20 @@ class CachedEventSchedulingWorkerTest {
         }
 
     @Test
+    fun `disabling global alarms cancels previously scheduled cached alarms`() =
+        runTest {
+            val now = System.currentTimeMillis()
+            val existing = event(99, now + hours(2))
+            WearEventCache.save(context, listOf(existing))
+            worker().doWork()
+
+            every { preferences.isGlobalAlarmEnabled() } returns flowOf(false)
+            assertEquals(ListenableWorker.Result.success(), worker().doWork())
+
+            verify(atLeast = 1) { scheduler.cancel(existing) }
+        }
+
+    @Test
     fun `missing preferences fall back to alarms on with no offset`() =
         runTest {
             every { preferences.isGlobalAlarmEnabled() } returns emptyFlow()

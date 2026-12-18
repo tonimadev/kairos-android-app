@@ -1,9 +1,13 @@
 package digital.tonima.kairos.wear.sync
 
+import android.content.ComponentName
 import android.content.Context
+import androidx.wear.tiles.TileService
+import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
 import com.google.android.gms.wearable.DataMapItem
@@ -27,6 +31,8 @@ import digital.tonima.core.sync.WearSyncSchema.PATH_EVENTS_24H
 import digital.tonima.core.sync.WearSyncSchema.PATH_SNOOZE_ALARM
 import digital.tonima.kairos.core.model.Event
 import digital.tonima.kairos.wear.WorkNames
+import digital.tonima.kairos.wear.data.KairosComplicationService
+import digital.tonima.kairos.wear.service.NextEventTileService
 import logcat.LogPriority
 import logcat.logcat
 import digital.tonima.kairos.core.R as coreR
@@ -37,8 +43,24 @@ class WearEventListenerService : WearableListenerService() {
         logcat { "WearEventListenerService created" }
     }
 
+    @Volatile
+    private var cachedLocalNodeId: String? = null
+
+    private fun resolveLocalNodeId(): String? {
+        cachedLocalNodeId?.let { return it }
+        return try {
+            Tasks.await(Wearable.getNodeClient(applicationContext).localNode).id.also {
+                cachedLocalNodeId = it
+            }
+        } catch (t: Exception) {
+            logcat(LogPriority.WARN) { "Wear: Could not resolve local node id: ${t.localizedMessage}" }
+            null
+        }
+    }
+
     override fun onDataChanged(dataEvents: DataEventBuffer) {
         super.onDataChanged(dataEvents)
+        val localNodeId = resolveLocalNodeId()
         val events = mutableListOf<Event>()
         // An empty list from the phone is meaningful (every event was deleted or moved), so track
         // whether a payload arrived instead of only whether it had events.
@@ -99,26 +121,44 @@ class WearEventListenerService : WearableListenerService() {
                             }
                         }
                         path.startsWith(PATH_DISMISS_ALARM) -> {
-                            val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
-                            val uniqueId = dataMap.getInt(EXTRA_UNIQUE_ID, -1)
-                            logcat { "Wear: Received dismiss alarm sync for uniqueId: $uniqueId" }
-                            AlarmSoundAndVibrateService.stopAlarm(
-                                context = applicationContext,
-                                source = "PHONE_SYNC",
-                                uniqueId = uniqueId,
-                            )
-                            deleteConsumedDataItem(event.dataItem.uri)
+                            val hostNodeId = event.dataItem.uri.host
+                            if (localNodeId != null && hostNodeId == localNodeId) {
+                                return@forEach
+                            }
+                            try {
+                                val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
+                                val uniqueId = dataMap.getInt(EXTRA_UNIQUE_ID, -1)
+                                logcat { "Wear: Received dismiss alarm sync for uniqueId: $uniqueId" }
+                                AlarmSoundAndVibrateService.stopAlarm(
+                                    context = applicationContext,
+                                    source = "PHONE_SYNC",
+                                    uniqueId = uniqueId,
+                                )
+                                deleteConsumedDataItem(event.dataItem.uri)
+                            } catch (e: Exception) {
+                                logcat(LogPriority.WARN) { "Wear: Failed to process dismiss: ${e.message}" }
+                            }
                         }
                         path.startsWith(PATH_SNOOZE_ALARM) -> {
-                            val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
-                            val uniqueId = dataMap.getInt(EXTRA_UNIQUE_ID, -1)
-                            logcat { "Wear: Received snooze alarm sync for uniqueId: $uniqueId. Stopping local alarm." }
-                            AlarmSoundAndVibrateService.stopAlarm(
-                                context = applicationContext,
-                                source = "PHONE_SYNC",
-                                uniqueId = uniqueId,
-                            )
-                            deleteConsumedDataItem(event.dataItem.uri)
+                            val hostNodeId = event.dataItem.uri.host
+                            if (localNodeId != null && hostNodeId == localNodeId) {
+                                return@forEach
+                            }
+                            try {
+                                val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
+                                val uniqueId = dataMap.getInt(EXTRA_UNIQUE_ID, -1)
+                                logcat {
+                                    "Wear: Received snooze alarm sync for uniqueId: $uniqueId. Stopping local alarm."
+                                }
+                                AlarmSoundAndVibrateService.stopAlarm(
+                                    context = applicationContext,
+                                    source = "PHONE_SYNC",
+                                    uniqueId = uniqueId,
+                                )
+                                deleteConsumedDataItem(event.dataItem.uri)
+                            } catch (e: Exception) {
+                                logcat(LogPriority.WARN) { "Wear: Failed to process snooze: ${e.message}" }
+                            }
                         }
                     }
                 }
@@ -130,6 +170,14 @@ class WearEventListenerService : WearableListenerService() {
             sendBroadcast(
                 android.content.Intent(SyncActions.ACTION_EVENTS_UPDATED).setPackage(packageName),
             )
+            try {
+                ComplicationDataSourceUpdateRequester
+                    .create(this, ComponentName(this, KairosComplicationService::class.java))
+                    .requestUpdateAll()
+                TileService.getUpdater(this).requestUpdate(NextEventTileService::class.java)
+            } catch (e: Exception) {
+                logcat(LogPriority.WARN) { "Wear: Failed to request complication/tile update: ${e.message}" }
+            }
             triggerScheduling(this)
         } else {
             logcat { "Wear received data change but no events found." }

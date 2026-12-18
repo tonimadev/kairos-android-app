@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import digital.tonima.core.analytics.Analytics
 import digital.tonima.core.sync.WearMessagingHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -61,7 +63,7 @@ class AlarmViewModel
                 mapOf(Analytics.PARAM_SOURCE to Analytics.SOURCE_ACTIVITY),
             )
 
-            viewModelScope.launch {
+            viewModelScope.launch(NonCancellable + Dispatchers.IO) {
                 wearMessagingHelper.sendSnoozeAlarm(
                     uniqueId = state.uniqueId,
                     eventId = state.eventId,
@@ -99,7 +101,7 @@ class AlarmViewModel
                 mapOf(Analytics.PARAM_SOURCE to Analytics.SOURCE_ACTIVITY),
             )
 
-            viewModelScope.launch {
+            viewModelScope.launch(NonCancellable + Dispatchers.IO) {
                 wearMessagingHelper.sendDismissAlarm(state.uniqueId)
             }
 
@@ -119,7 +121,7 @@ class AlarmViewModel
             )
             analytics.logEvent(Analytics.EVENT_JOIN_MEETING)
 
-            viewModelScope.launch {
+            viewModelScope.launch(NonCancellable + Dispatchers.IO) {
                 wearMessagingHelper.sendDismissAlarm(state.uniqueId)
             }
 
@@ -141,7 +143,7 @@ class AlarmViewModel
                 ),
             )
 
-            viewModelScope.launch {
+            viewModelScope.launch(NonCancellable + Dispatchers.IO) {
                 wearMessagingHelper.sendDismissAlarm(state.uniqueId)
             }
 

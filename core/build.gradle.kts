@@ -24,7 +24,7 @@ android {
     val localProperties = Properties()
     val localPropertiesFile = rootProject.file("local.properties")
     if (localPropertiesFile.exists()) {
-        localProperties.load(FileInputStream(localPropertiesFile))
+        FileInputStream(localPropertiesFile).use { localProperties.load(it) }
     }
 
     val openWeatherApiKey = System.getenv("OPENWEATHER_API_KEY")

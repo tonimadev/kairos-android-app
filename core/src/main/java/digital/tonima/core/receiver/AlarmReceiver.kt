@@ -52,6 +52,10 @@ class AlarmReceiver : BroadcastReceiver() {
         const val ACTION_OPEN_MAP = "digital.tonima.core.ACTION_OPEN_MAP"
         const val ACTION_FOCUS_END = "digital.tonima.core.ACTION_FOCUS_END"
         const val EXTRA_SOURCE = "EXTRA_SOURCE"
+        private const val FOCUS_DND_PREFS = "kairos_focus_dnd"
+        private const val KEY_PREVIOUS_FILTER = "previous_filter"
+        private const val KEY_ACTIVE_FOCUS_END = "active_focus_end"
+        private const val FOCUS_OVERLAP_TOLERANCE_MS = 1_000L
     }
 
     @Inject
@@ -177,42 +181,58 @@ class AlarmReceiver : BroadcastReceiver() {
         }
 
         val pendingResult = goAsync()
+        AlarmSoundAndVibrateService.stopAlarm(
+            context = context,
+            source = "SNOOZE",
+            uniqueId = uniqueId,
+        )
 
-        receiverScope.launch {
+        receiverScope.launch(Dispatchers.IO) {
             try {
-                appStatusRepository.incrementSnoozeCount()
+                try {
+                    appStatusRepository.incrementSnoozeCount()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    crashReporter.recordNonFatal(e, "AlarmReceiver: failed to increment snooze count")
+                }
+                val schedulerEntryPoint =
+                    fromApplication(
+                        context.applicationContext,
+                        SchedulerEntryPoint::class.java,
+                    )
+                schedulerEntryPoint
+                    .scheduler()
+                    .scheduleSnooze(eventTitle, uniqueId, eventId, startTime, meetingUrl, eventLocation, endTime)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                crashReporter.recordNonFatal(e, "AlarmReceiver: failed to increment snooze count")
+                crashReporter.recordNonFatal(e, "AlarmReceiver: failed to handle snooze")
             } finally {
                 pendingResult.finish()
             }
-        }
-
-        AlarmSoundAndVibrateService.stopAlarm(context)
-
-        try {
-            val schedulerEntryPoint =
-                fromApplication(
-                    context.applicationContext,
-                    SchedulerEntryPoint::class.java,
-                )
-            schedulerEntryPoint
-                .scheduler()
-                .scheduleSnooze(eventTitle, uniqueId, eventId, startTime, meetingUrl, eventLocation, endTime)
-        } catch (e: Exception) {
-            crashReporter.recordNonFatal(e, "AlarmReceiver: failed to schedule snooze")
         }
     }
 
     private fun handleFocusEnd(context: Context) {
         NotificationSignals.focusEnded()
         try {
+            val prefs = context.getSharedPreferences(FOCUS_DND_PREFS, Context.MODE_PRIVATE)
+            val activeFocusEnd = prefs.getLong(KEY_ACTIVE_FOCUS_END, -1L)
+            if (activeFocusEnd > System.currentTimeMillis() + FOCUS_OVERLAP_TOLERANCE_MS) {
+                logcat { "Auto Focus Mode: Overlapping meeting still active until $activeFocusEnd; keeping DND" }
+                return
+            }
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
             if (nm.isNotificationPolicyAccessGranted) {
-                nm.setInterruptionFilter(android.app.NotificationManager.INTERRUPTION_FILTER_ALL)
-                logcat { "Auto Focus Mode: DND disabled (meeting ended)" }
+                val previousFilter =
+                    prefs.getInt(
+                        KEY_PREVIOUS_FILTER,
+                        android.app.NotificationManager.INTERRUPTION_FILTER_ALL,
+                    )
+                nm.setInterruptionFilter(previousFilter)
+                prefs.edit().clear().apply()
+                logcat { "Auto Focus Mode: DND restored to $previousFilter (meeting ended)" }
             }
         } catch (e: Exception) {
             logcat { "Auto Focus Mode: Failed to disable DND: ${e.message}" }
@@ -305,19 +325,12 @@ class AlarmReceiver : BroadcastReceiver() {
                         context.startActivity(meetIntent)
                     } catch (e: Exception) {
                         logcat { "Auto-Join: Failed to open meeting URL: ${e.message}" }
-                        // Fallback to normal alarm flow
-                        startNormalAlarm(
-                            context,
-                            eventTitle,
-                            uniqueId,
-                            eventId,
-                            startTime,
-                            meetingUrl,
-                            eventLocation,
-                            endTime,
-                        )
                     }
-                    return@launch
+                    // On Android 10+ (API 29+), background startActivity is silently blocked by BAL;
+                    // always fall through to startNormalAlarm so the alarm still rings.
+                    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+                        return@launch
+                    }
                 }
 
                 // ── Normal alarm flow ───────────────────────────────────────────────
@@ -336,6 +349,15 @@ class AlarmReceiver : BroadcastReceiver() {
         try {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
             if (nm.isNotificationPolicyAccessGranted) {
+                val prefs = context.getSharedPreferences(FOCUS_DND_PREFS, Context.MODE_PRIVATE)
+                val currentActiveEnd = prefs.getLong(KEY_ACTIVE_FOCUS_END, -1L)
+                val editor = prefs.edit()
+                if (!prefs.contains(KEY_PREVIOUS_FILTER)) {
+                    editor.putInt(KEY_PREVIOUS_FILTER, nm.currentInterruptionFilter)
+                }
+                editor.putLong(KEY_ACTIVE_FOCUS_END, maxOf(currentActiveEnd, endTime))
+                editor.apply()
+
                 nm.setInterruptionFilter(android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY)
                 logcat { "Auto Focus Mode: DND enabled (meeting started)" }
 

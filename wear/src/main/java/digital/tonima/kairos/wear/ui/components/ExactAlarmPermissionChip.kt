@@ -23,7 +23,11 @@ fun ExactAlarmPermissionChip(modifier: Modifier = Modifier) {
                     android.content.Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
                         data = "package:${context.packageName}".toUri()
                     }
-                context.startActivity(i)
+                try {
+                    context.startActivity(i)
+                } catch (_: android.content.ActivityNotFoundException) {
+                    // Exact alarm settings screen unavailable on this Wear image.
+                }
             }
         },
         label = {

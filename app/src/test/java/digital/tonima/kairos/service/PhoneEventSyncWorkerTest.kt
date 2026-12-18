@@ -18,6 +18,8 @@ import digital.tonima.core.data.usecases.CalculateDepartureTimeUseCase
 import digital.tonima.core.data.usecases.DepartureInfo
 import digital.tonima.core.data.usecases.GetEventsForMonthUseCase
 import digital.tonima.core.delegates.ProUserProvider
+import digital.tonima.core.repository.AppPreferencesRepository
+import digital.tonima.core.repository.RawAppPreferences
 import digital.tonima.core.sync.WearSyncSchema
 import digital.tonima.kairos.core.model.Event
 import io.mockk.coEvery
@@ -28,16 +30,20 @@ import io.mockk.slot
 import io.mockk.unmockkAll
 import io.mockk.verify
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.LocalDate
+import java.time.ZoneOffset
 import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
@@ -49,6 +55,7 @@ class PhoneEventSyncWorkerTest {
     private val calculateDepartureTime: CalculateDepartureTimeUseCase = mockk()
     private val dataClient: DataClient = mockk()
     private val crashReporter: CrashReporter = mockk(relaxed = true)
+    private val appPreferencesRepository: AppPreferencesRepository = mockk(relaxed = true)
     private val sent = slot<PutDataRequest>()
 
     @Before
@@ -57,6 +64,31 @@ class PhoneEventSyncWorkerTest {
         every { Wearable.getDataClient(any<Context>()) } returns dataClient
         every { dataClient.putDataItem(capture(sent)) } returns Tasks.forResult(mockk())
         every { proUserProvider.isAiUser } returns MutableStateFlow(false)
+        every { appPreferencesRepository.observeAllPreferences() } returns
+            flowOf(
+                RawAppPreferences(
+                    isGlobalAlarmEnabled = true,
+                    vibrateOnly = false,
+                    allDayAlarmsEnabled = false,
+                    allDayAlarmHour = 9,
+                    alarmOffsetMinutes = 0L,
+                    isLocationAlarmEnabled = false,
+                    preferredTransportMode = "driving",
+                    enabledCalendarIds = emptySet(),
+                    snoozeTimeMinutes = 10,
+                    autostartSuggestionDismissed = false,
+                    disabledEventIds = emptySet(),
+                    disabledSeriesIds = emptySet(),
+                    vibrateOnlyEventIds = emptySet(),
+                    exactAlarmPermissionSkipped = false,
+                    fullScreenIntentPermissionSkipped = false,
+                    skipWeekendsEnabled = false,
+                    autoDismissMinutes = 10,
+                    isTemperatureInCelsius = true,
+                    isAutoJoinEnabled = false,
+                    isAutoFocusModeEnabled = false,
+                ),
+            )
     }
 
     @After
@@ -152,12 +184,39 @@ class PhoneEventSyncWorkerTest {
         }
 
     @Test
-    fun `failures are retried`() =
+    fun `missing calendar permission completes without retrying infinitely`() =
         runTest {
             coEvery { getEventsForMonth(any()) } throws SecurityException("no calendar permission")
 
-            assertEquals(ListenableWorker.Result.retry(), worker().doWork())
+            assertEquals(ListenableWorker.Result.success(), worker().doWork())
             verify(exactly = 0) { crashReporter.recordNonFatal(any(), any()) }
+        }
+
+    @Test
+    fun `getForegroundInfo returns valid ForegroundInfo for expedited execution`() =
+        runTest {
+            assertNotNull(worker().getForegroundInfo())
+        }
+
+    @Test
+    fun `todays all-day events are included in the synced payload`() =
+        runTest {
+            val todayUtc = LocalDate.now().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+            val allDay =
+                Event(
+                    id = 77L,
+                    title = "Holiday",
+                    startTime = todayUtc,
+                    endTime = todayUtc + hours(24),
+                    isAllDay = true,
+                )
+            givenEvents(allDay)
+
+            assertEquals(ListenableWorker.Result.success(), worker().doWork())
+            val events = sentEvents()
+            assertEquals(1, events.size)
+            assertEquals("Holiday", events.single().getString(WearSyncSchema.KEY_TITLE))
+            assertTrue(events.single().getBoolean(WearSyncSchema.KEY_ALL_DAY))
         }
 
     @Test
@@ -200,6 +259,7 @@ class PhoneEventSyncWorkerTest {
             proUserProvider,
             calculateDepartureTime,
             crashReporter,
+            appPreferencesRepository,
         )
 
     private fun givenEvents(vararg events: Event) {

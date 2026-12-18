@@ -65,6 +65,8 @@ class KairosNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        connectedJobs.forEach { it.cancel() }
+        connectedJobs.clear()
         connectedJobs +=
             observeNotificationFeaturesUseCase()
                 .onEach { features = it }

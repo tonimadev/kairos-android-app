@@ -4,6 +4,7 @@ import android.content.pm.PackageManager
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -17,12 +18,14 @@ fun VersionFooter() {
     Spacer(Modifier.height(12.dp))
     val context = LocalContext.current
     val versionName =
-        try {
-            val pInfo = context.packageManager.getPackageInfo(context.packageName, 0)
-            pInfo.versionName ?: ""
-        } catch (e: PackageManager.NameNotFoundException) {
-            logcat("VersionFooter", LogPriority.WARN) { "VersionFooter: version name unavailable: ${e.message}" }
-            ""
+        remember(context) {
+            try {
+                val pInfo = context.packageManager.getPackageInfo(context.packageName, 0)
+                pInfo.versionName ?: ""
+            } catch (e: PackageManager.NameNotFoundException) {
+                logcat("VersionFooter", LogPriority.WARN) { "VersionFooter: version name unavailable: ${e.message}" }
+                ""
+            }
         }
     Text(
         text = "v$versionName",

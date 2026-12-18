@@ -1,8 +1,13 @@
 package digital.tonima.kairos.wear
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
@@ -31,6 +36,7 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TimeText
+import androidx.wear.remote.interactions.RemoteActivityHelper
 import dagger.hilt.android.AndroidEntryPoint
 import digital.tonima.core.analytics.Analytics
 import digital.tonima.core.receiver.AlarmReceiver
@@ -54,44 +60,35 @@ import logcat.logcat
 class WearAlarmActivity : ComponentActivity() {
     private val viewModel: AlarmViewModel by viewModels()
 
+    private val finishReceiver =
+        object : BroadcastReceiver() {
+            override fun onReceive(
+                context: Context,
+                intent: Intent,
+            ) {
+                if (intent.action == AlarmSoundAndVibrateService.ACTION_FINISH_ALARM_ACTIVITY) {
+                    finish()
+                }
+            }
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         super.onCreate(savedInstanceState)
 
         setShowWhenLocked(true)
         setTurnScreenOn(true)
 
-        val title = intent?.getStringExtra(EXTRA_EVENT_TITLE) ?: getString(R.string.upcoming_event)
-        val uniqueId = intent?.getIntExtra(EXTRA_UNIQUE_ID, -1) ?: -1
-        val eventId = intent?.getLongExtra(EXTRA_EVENT_ID, -1L) ?: -1L
-        val startTime = intent?.getLongExtra(EXTRA_EVENT_START_TIME, -1L) ?: -1L
-        val meetingUrl = intent?.getStringExtra(EXTRA_MEETING_URL)
-        val eventLocation = intent?.getStringExtra(AlarmReceiver.EXTRA_EVENT_LOCATION)
-        val eventEndTime = intent?.getLongExtra(AlarmReceiver.EXTRA_EVENT_END_TIME, -1L) ?: -1L
+        val filter = IntentFilter(AlarmSoundAndVibrateService.ACTION_FINISH_ALARM_ACTIVITY)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(finishReceiver, filter, RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(finishReceiver, filter)
+        }
 
-        viewModel.handleIntent(
-            AlarmIntent.Init(
-                eventTitle = title,
-                uniqueId = uniqueId,
-                eventId = eventId,
-                startTime = startTime,
-                meetingUrl = meetingUrl,
-                eventLocation = eventLocation,
-                eventEndTime = eventEndTime,
-            ),
-        )
-
-        AlarmSoundAndVibrateService.startAlarm(
-            this,
-            title,
-            uniqueId,
-            eventId,
-            startTime,
-            meetingUrl,
-            eventLocation,
-            eventEndTime,
-        )
-
+        initFromIntent(intent, startSoundIfRequested = savedInstanceState == null)
         collectSideEffects()
 
         setContent {
@@ -120,17 +117,19 @@ class WearAlarmActivity : ComponentActivity() {
                             AlarmSoundAndVibrateService.stopAlarm(
                                 this@WearAlarmActivity,
                                 Analytics.SOURCE_ACTIVITY,
+                                viewModel.uiState.value.uniqueId,
                             )
                             viewModel.onSideEffectConsumed(effect)
                             finish()
                         }
                         is AlarmSideEffect.OpenMeetingUrl -> {
                             try {
-                                val meetingIntent = Intent(Intent.ACTION_VIEW, effect.url.toUri())
-                                meetingIntent.addCategory(Intent.CATEGORY_BROWSABLE)
-                                startActivity(meetingIntent)
+                                val meetingIntent =
+                                    Intent(Intent.ACTION_VIEW, effect.url.toUri())
+                                        .addCategory(Intent.CATEGORY_BROWSABLE)
+                                RemoteActivityHelper(this@WearAlarmActivity).startRemoteActivity(meetingIntent)
                             } catch (e: Exception) {
-                                logcat { "Failed to open meeting URL: ${e.message}" }
+                                logcat { "Failed to open meeting URL on phone: ${e.message}" }
                             }
                             viewModel.onSideEffectConsumed(effect)
                         }
@@ -184,6 +183,56 @@ class WearAlarmActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        initFromIntent(intent, startSoundIfRequested = true)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        try {
+            unregisterReceiver(finishReceiver)
+        } catch (e: IllegalArgumentException) {
+            logcat { e.stackTraceToString() }
+        }
+    }
+
+    private fun initFromIntent(
+        intent: Intent?,
+        startSoundIfRequested: Boolean,
+    ) {
+        val title = intent?.getStringExtra(EXTRA_EVENT_TITLE) ?: getString(R.string.upcoming_event)
+        val uniqueId = intent?.getIntExtra(EXTRA_UNIQUE_ID, -1) ?: -1
+        val eventId = intent?.getLongExtra(EXTRA_EVENT_ID, -1L) ?: -1L
+        val startTime = intent?.getLongExtra(EXTRA_EVENT_START_TIME, -1L) ?: -1L
+        val meetingUrl = intent?.getStringExtra(EXTRA_MEETING_URL)
+        val eventLocation = intent?.getStringExtra(AlarmReceiver.EXTRA_EVENT_LOCATION)
+        val eventEndTime = intent?.getLongExtra(AlarmReceiver.EXTRA_EVENT_END_TIME, -1L) ?: -1L
+
+        viewModel.handleIntent(
+            AlarmIntent.Init(
+                eventTitle = title,
+                uniqueId = uniqueId,
+                eventId = eventId,
+                startTime = startTime,
+                meetingUrl = meetingUrl,
+                eventLocation = eventLocation,
+                eventEndTime = eventEndTime,
+            ),
+        )
+
+        if (startSoundIfRequested &&
+            intent?.getBooleanExtra(AlarmSoundAndVibrateService.EXTRA_START_ALARM_SOUND, false) == true
+        ) {
+            AlarmSoundAndVibrateService.startAlarm(
+                this,
+                title,
+                uniqueId,
+                eventId,
+                startTime,
+                meetingUrl,
+                eventLocation,
+                eventEndTime,
+            )
+        }
     }
 }
 
