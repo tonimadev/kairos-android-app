@@ -5,4 +5,5 @@ data class DeviceCalendar(
     val displayName: String,
     val accountName: String,
     val color: Int = 0,
+    val isWritable: Boolean = true,
 )

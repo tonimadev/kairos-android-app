@@ -239,4 +239,34 @@ class GetMeetingTimeStatsUseCaseImplTest {
 
             assertEquals(0f, result.sumOf { it.second.toDouble() }.toFloat(), 0.001f)
         }
+
+    @Test
+    fun `recurring occurrences with same event id on different days are all counted`() =
+        runTest {
+            val mon = LocalDate.of(2024, 6, 10)
+            val tue = LocalDate.of(2024, 6, 11)
+            useCase.clock = Clock.fixed(mon.atStartOfDay(zone).toInstant(), zone)
+
+            val monStandup =
+                Event(
+                    id = 55L,
+                    title = "Daily Standup",
+                    startTime = toEpochMillis(mon, LocalTime.of(9, 0)),
+                    endTime = toEpochMillis(mon, LocalTime.of(9, 30)),
+                    isRecurring = true,
+                    meetingUrl = "https://meet.example.com/standup",
+                )
+            val tueStandup =
+                monStandup.copy(
+                    startTime = toEpochMillis(tue, LocalTime.of(9, 0)),
+                    endTime = toEpochMillis(tue, LocalTime.of(9, 30)),
+                )
+            coEvery { mockCalendarRepository.getEventsForMonth(any(), any()) } returns
+                ImmutableList.of(monStandup, tueStandup)
+
+            val result = useCase(InsightsPeriod.WEEK)
+
+            assertEquals(0.5f, result[0].second, 0.001f)
+            assertEquals(0.5f, result[1].second, 0.001f)
+        }
 }

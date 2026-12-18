@@ -2,6 +2,7 @@ package digital.tonima.kairos.core.ads.consent
 
 import android.app.Activity
 import android.content.Context
+import androidx.annotation.VisibleForTesting
 import com.google.android.ump.ConsentInformation
 import com.google.android.ump.ConsentRequestParameters
 import com.google.android.ump.UserMessagingPlatform
@@ -43,10 +44,12 @@ internal class UmpConsentSource(context: Context) : ConsentSource {
         activity: Activity,
         onDone: (errorMessage: String?) -> Unit,
     ) {
+        if (activity.isFinishing || activity.isDestroyed) return
         consentInformation.requestConsentInfoUpdate(
             activity,
             ConsentRequestParameters.Builder().build(),
             {
+                if (activity.isFinishing || activity.isDestroyed) return@requestConsentInfoUpdate
                 UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity) { formError ->
                     onDone(formError?.message)
                 }
@@ -59,6 +62,7 @@ internal class UmpConsentSource(context: Context) : ConsentSource {
         activity: Activity,
         onDone: (errorMessage: String?) -> Unit,
     ) {
+        if (activity.isFinishing || activity.isDestroyed) return
         UserMessagingPlatform.showPrivacyOptionsForm(activity) { formError -> onDone(formError?.message) }
     }
 }
@@ -109,6 +113,8 @@ class AdsConsentManager internal constructor(private val source: ConsentSource) 
 /** Process-wide access to [AdsConsentManager]; [install] runs once from `Application.onCreate`. */
 object AdsConsent {
     private val denied = MutableStateFlow(false).asStateFlow()
+    private val _adsDisabledForSession = MutableStateFlow(false)
+    val adsDisabledForSession: StateFlow<Boolean> = _adsDisabledForSession.asStateFlow()
 
     @Volatile
     private var manager: AdsConsentManager? = null
@@ -116,6 +122,15 @@ object AdsConsent {
     val canRequestAds: StateFlow<Boolean> get() = manager?.canRequestAds ?: denied
 
     val isPrivacyOptionsRequired: StateFlow<Boolean> get() = manager?.isPrivacyOptionsRequired ?: denied
+
+    fun markAdsDisabledForSession() {
+        _adsDisabledForSession.value = true
+    }
+
+    @VisibleForTesting
+    fun resetAdsDisabledForTesting() {
+        _adsDisabledForSession.value = false
+    }
 
     fun install(context: Context) {
         if (manager == null) {

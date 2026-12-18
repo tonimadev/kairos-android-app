@@ -353,4 +353,6 @@
     <string name="event_suggestion_action_create">创建</string>
     <string name="event_suggestion_created">事件已创建</string>
     <string name="event_suggestion_failed">无法创建事件</string>
+    <string name="manage_calendars_error_update">无法更新日历。</string>
+    <string name="manage_calendars_error_delete">无法删除日历。</string>
 </resources>

@@ -1,14 +1,19 @@
 package digital.tonima.core.viewmodel
 
+import digital.tonima.core.data.usecases.AppPreferences
 import digital.tonima.core.data.usecases.DeleteCalendarUseCase
 import digital.tonima.core.data.usecases.GetAvailableCalendarsUseCase
+import digital.tonima.core.data.usecases.ObserveAppPreferencesUseCase
+import digital.tonima.core.data.usecases.UpdateAppPreferenceUseCase
 import digital.tonima.core.data.usecases.UpdateCalendarUseCase
 import digital.tonima.kairos.core.model.DeviceCalendar
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -25,6 +30,8 @@ class ManageCalendarsViewModelTest {
     private val getAvailableCalendars: GetAvailableCalendarsUseCase = mockk()
     private val updateCalendar: UpdateCalendarUseCase = mockk()
     private val deleteCalendar: DeleteCalendarUseCase = mockk()
+    private val observeAppPreferences: ObserveAppPreferencesUseCase = mockk(relaxed = true)
+    private val updateAppPreference: UpdateAppPreferenceUseCase = mockk(relaxed = true)
 
     private val imported = DeviceCalendar(id = 10L, displayName = "Holidays", accountName = KAIROS_ACCOUNT, color = 1)
     private val google = DeviceCalendar(id = 1L, displayName = "me@gmail.com", accountName = "me@gmail.com")
@@ -131,17 +138,73 @@ class ManageCalendarsViewModelTest {
     }
 
     @Test
-    fun `a failed delete keeps the current list`() {
+    fun `a failed delete keeps the current list and emits snackbar`() {
         coEvery { deleteCalendar(any()) } returns false
         val viewModel = viewModel()
 
         viewModel.handleIntent(ManageCalendarsIntent.DeleteCalendar(imported.id))
 
         assertEquals(listOf(imported), viewModel.uiState.value.calendars)
+        assertTrue(viewModel.uiState.value.effect is ManageCalendarsSideEffect.ShowSnackbar)
         coVerify(exactly = 1) { getAvailableCalendars() }
     }
 
-    private fun viewModel() = ManageCalendarsViewModel(getAvailableCalendars, updateCalendar, deleteCalendar)
+    @Test
+    fun `deleting a calendar prunes its id from enabledCalendarIds`() {
+        every { observeAppPreferences() } returns
+            flowOf(
+                AppPreferences(
+                    isGlobalAlarmEnabled = true,
+                    vibrateOnly = false,
+                    allDayAlarmsEnabled = false,
+                    allDayAlarmHour = 9,
+                    alarmOffsetMinutes = 0L,
+                    isLocationAlarmEnabled = false,
+                    preferredTransportMode = "driving",
+                    enabledCalendarIds = setOf(imported.id.toString(), "99"),
+                    snoozeTimeMinutes = 10,
+                    autostartSuggestionDismissed = false,
+                    disabledEventIds = emptySet(),
+                    disabledSeriesIds = emptySet(),
+                    vibrateOnlyEventIds = emptySet(),
+                    exactAlarmPermissionSkipped = false,
+                    fullScreenIntentPermissionSkipped = false,
+                    skipWeekendsEnabled = false,
+                    autoDismissMinutes = 10,
+                    isTemperatureInCelsius = true,
+                    isAutoJoinEnabled = false,
+                    isAutoFocusModeEnabled = false,
+                ),
+            )
+        coEvery { deleteCalendar(imported.id) } returns true
+        coEvery { getAvailableCalendars() } returns listOf(google, work)
+        val viewModel = viewModel()
+
+        viewModel.handleIntent(ManageCalendarsIntent.DeleteCalendar(imported.id))
+
+        coVerify { updateAppPreference.setEnabledCalendarIds(setOf("99")) }
+    }
+
+    @Test
+    fun `blank calendar name emits snackbar and does not update`() {
+        val viewModel = viewModel()
+        viewModel.handleIntent(ManageCalendarsIntent.OpenEditDialog(imported))
+        viewModel.handleIntent(ManageCalendarsIntent.UpdateEditName("   "))
+
+        viewModel.handleIntent(ManageCalendarsIntent.SaveEdit)
+
+        assertTrue(viewModel.uiState.value.effect is ManageCalendarsSideEffect.ShowSnackbar)
+        coVerify(exactly = 0) { updateCalendar(any(), any(), any()) }
+    }
+
+    private fun viewModel() =
+        ManageCalendarsViewModel(
+            getAvailableCalendars,
+            updateCalendar,
+            deleteCalendar,
+            observeAppPreferences,
+            updateAppPreference,
+        )
 
     private companion object {
         const val KAIROS_ACCOUNT = "Kairos Imports"

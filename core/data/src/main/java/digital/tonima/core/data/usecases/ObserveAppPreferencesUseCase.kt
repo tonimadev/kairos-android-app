@@ -2,7 +2,8 @@ package digital.tonima.core.data.usecases
 
 import digital.tonima.core.repository.AppPreferencesRepository
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -32,6 +33,7 @@ data class AppPreferences(
     val isNotificationDedupEnabled: Boolean = false,
     val isFocusDigestEnabled: Boolean = false,
     val isEventSuggestionsEnabled: Boolean = false,
+    val customRingtoneUri: String? = null,
 )
 
 @Singleton
@@ -40,61 +42,37 @@ class ObserveAppPreferencesUseCase
     constructor(
         private val repository: AppPreferencesRepository,
     ) {
-        operator fun invoke(): Flow<AppPreferences> {
-            return combine(
-                repository.isGlobalAlarmEnabled(),
-                repository.getVibrateOnly(),
-                repository.isAllDayAlarmsEnabled(),
-                repository.getAllDayAlarmHour(),
-                repository.getAlarmOffsetMinutes(),
-                repository.isLocationAlarmEnabled(),
-                repository.getPreferredTransportMode(),
-                repository.getEnabledCalendarIds(),
-                repository.getSnoozeTimeMinutes(),
-                repository.getAutostartSuggestionDismissed(),
-                repository.getDisabledEventIds(),
-                repository.getDisabledSeriesIds(),
-                repository.getVibrateOnlyEventIds(),
-                repository.isExactAlarmPermissionSkipped(),
-                repository.isFullScreenIntentPermissionSkipped(),
-                repository.isSkipWeekendsEnabled(),
-                repository.getAutoDismissMinutes(),
-                repository.isTemperatureInCelsius(),
-                repository.isAutoJoinEnabled(),
-                repository.isAutoFocusModeEnabled(),
-                repository.isEscalatingVolumeEnabled(),
-                repository.isAnnounceEventEnabled(),
-                repository.isNotificationDedupEnabled(),
-                repository.isFocusDigestEnabled(),
-                repository.isEventSuggestionsEnabled(),
-            ) { args ->
-                AppPreferences(
-                    isGlobalAlarmEnabled = args[0] as Boolean,
-                    vibrateOnly = args[1] as Boolean,
-                    allDayAlarmsEnabled = args[2] as Boolean,
-                    allDayAlarmHour = args[3] as Int,
-                    alarmOffsetMinutes = args[4] as Long,
-                    isLocationAlarmEnabled = args[5] as Boolean,
-                    preferredTransportMode = args[6] as String,
-                    enabledCalendarIds = args[7] as Set<String>,
-                    snoozeTimeMinutes = args[8] as Int,
-                    autostartSuggestionDismissed = args[9] as Boolean,
-                    disabledEventIds = args[10] as Set<String>,
-                    disabledSeriesIds = args[11] as Set<String>,
-                    vibrateOnlyEventIds = args[12] as Set<String>,
-                    exactAlarmPermissionSkipped = args[13] as Boolean,
-                    fullScreenIntentPermissionSkipped = args[14] as Boolean,
-                    skipWeekendsEnabled = args[15] as Boolean,
-                    autoDismissMinutes = args[16] as Int,
-                    isTemperatureInCelsius = args[17] as Boolean,
-                    isAutoJoinEnabled = args[18] as Boolean,
-                    isAutoFocusModeEnabled = args[19] as Boolean,
-                    isEscalatingVolumeEnabled = args[20] as Boolean,
-                    isAnnounceEventEnabled = args[21] as Boolean,
-                    isNotificationDedupEnabled = args[22] as Boolean,
-                    isFocusDigestEnabled = args[23] as Boolean,
-                    isEventSuggestionsEnabled = args[24] as Boolean,
-                )
-            }
-        }
+        operator fun invoke(): Flow<AppPreferences> =
+            repository
+                .observeAllPreferences()
+                .map { raw ->
+                    AppPreferences(
+                        isGlobalAlarmEnabled = raw.isGlobalAlarmEnabled,
+                        vibrateOnly = raw.vibrateOnly,
+                        allDayAlarmsEnabled = raw.allDayAlarmsEnabled,
+                        allDayAlarmHour = raw.allDayAlarmHour,
+                        alarmOffsetMinutes = raw.alarmOffsetMinutes,
+                        isLocationAlarmEnabled = raw.isLocationAlarmEnabled,
+                        preferredTransportMode = raw.preferredTransportMode,
+                        enabledCalendarIds = raw.enabledCalendarIds,
+                        snoozeTimeMinutes = raw.snoozeTimeMinutes,
+                        autostartSuggestionDismissed = raw.autostartSuggestionDismissed,
+                        disabledEventIds = raw.disabledEventIds,
+                        disabledSeriesIds = raw.disabledSeriesIds,
+                        vibrateOnlyEventIds = raw.vibrateOnlyEventIds,
+                        exactAlarmPermissionSkipped = raw.exactAlarmPermissionSkipped,
+                        fullScreenIntentPermissionSkipped = raw.fullScreenIntentPermissionSkipped,
+                        skipWeekendsEnabled = raw.skipWeekendsEnabled,
+                        autoDismissMinutes = raw.autoDismissMinutes,
+                        isTemperatureInCelsius = raw.isTemperatureInCelsius,
+                        isAutoJoinEnabled = raw.isAutoJoinEnabled,
+                        isAutoFocusModeEnabled = raw.isAutoFocusModeEnabled,
+                        isEscalatingVolumeEnabled = raw.isEscalatingVolumeEnabled,
+                        isAnnounceEventEnabled = raw.isAnnounceEventEnabled,
+                        isNotificationDedupEnabled = raw.isNotificationDedupEnabled,
+                        isFocusDigestEnabled = raw.isFocusDigestEnabled,
+                        isEventSuggestionsEnabled = raw.isEventSuggestionsEnabled,
+                        customRingtoneUri = raw.customRingtoneUri,
+                    )
+                }.distinctUntilChanged()
     }

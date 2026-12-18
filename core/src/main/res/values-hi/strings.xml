@@ -357,4 +357,6 @@
     <string name="event_suggestion_action_create">बनाएँ</string>
     <string name="event_suggestion_created">इवेंट बनाया गया</string>
     <string name="event_suggestion_failed">इवेंट नहीं बनाया जा सका</string>
+    <string name="manage_calendars_error_update">कैलेंडर अपडेट नहीं किया जा सका।</string>
+    <string name="manage_calendars_error_delete">कैलेंडर हटाया नहीं जा सका।</string>
 </resources>

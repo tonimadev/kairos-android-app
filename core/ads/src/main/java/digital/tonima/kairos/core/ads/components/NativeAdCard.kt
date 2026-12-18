@@ -50,7 +50,8 @@ fun rememberNativeAds(
 ): List<NativeAd> {
     val context = LocalContext.current
     val canRequestAds by AdsConsent.canRequestAds.collectAsState()
-    val shouldLoad = enabled && canRequestAds && count > 0 && !LocalInspectionMode.current
+    val adsDisabled by AdsConsent.adsDisabledForSession.collectAsState()
+    val shouldLoad = enabled && canRequestAds && !adsDisabled && count > 0 && !LocalInspectionMode.current
     val ads = remember(adUnitId) { mutableStateListOf<NativeAd>() }
 
     DisposableEffect(adUnitId, count, shouldLoad) {
@@ -100,11 +101,14 @@ fun NativeAdCard(
         )
     // Keyed on the ad: a NativeAdView is bound to one ad for its lifetime, and rebinding on every
     // recomposition would re-register the same ad.
-    key(nativeAd) {
+    key(nativeAd, style) {
         AndroidView(
             modifier = modifier.fillMaxWidth(),
             factory = { context ->
                 NativeAdViews.create(context, style, adLabel).also { NativeAdViews.bind(it, nativeAd) }
+            },
+            onRelease = { view ->
+                (view as? NativeAdView)?.destroy()
             },
         )
     }

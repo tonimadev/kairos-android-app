@@ -48,26 +48,49 @@ class DefaultProUserProvider
         override val isProUser: StateFlow<Boolean> =
             combine(
                 billingManager.isProUser,
+                billingManager.isReady,
                 subscriptionManager.isProUser,
-            ) { inApp, sub -> inApp || sub }
-                .stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, initialProStatus)
+                subscriptionManager.isReady,
+            ) { inApp, billingReady, sub, subReady ->
+                when {
+                    inApp || sub -> true
+                    billingReady && subReady -> false
+                    else -> initialProStatus
+                }
+            }.stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, initialProStatus)
 
         override val isAiUser: StateFlow<Boolean> =
-            subscriptionManager.isProUser
-                .stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, initialAiStatus)
+            combine(
+                subscriptionManager.isProUser,
+                subscriptionManager.isReady,
+            ) { sub, subReady ->
+                when {
+                    sub -> true
+                    subReady -> false
+                    else -> initialAiStatus
+                }
+            }.stateIn(scope, kotlinx.coroutines.flow.SharingStarted.Eagerly, initialAiStatus)
 
         init {
             billingManager.connect()
             subscriptionManager.connect()
 
-            // Persistir status pro
-            isProUser.onEach { isPro ->
-                appPreferencesRepository.setProUser(isPro)
+            // Persist pro status only when positively granted or both stores have answered.
+            combine(isProUser, billingManager.isReady, subscriptionManager.isReady) { isPro, billingReady, subReady ->
+                Triple(isPro, billingReady, subReady)
+            }.onEach { (isPro, billingReady, subReady) ->
+                if (isPro || (billingReady && subReady)) {
+                    appPreferencesRepository.setProUser(isPro)
+                }
             }.launchIn(scope)
 
-            // Persistir status AI
-            isAiUser.onEach { isAi ->
-                appPreferencesRepository.setAiUser(isAi)
+            // Persist AI status only when positively granted or subscription store has answered.
+            combine(isAiUser, subscriptionManager.isReady) { isAi, subReady ->
+                isAi to subReady
+            }.onEach { (isAi, subReady) ->
+                if (isAi || subReady) {
+                    appPreferencesRepository.setAiUser(isAi)
+                }
             }.launchIn(scope)
         }
 

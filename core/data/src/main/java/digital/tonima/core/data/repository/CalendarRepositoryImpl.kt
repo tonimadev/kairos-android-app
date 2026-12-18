@@ -18,11 +18,15 @@ import kotlinx.coroutines.withContext
 import logcat.logcat
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.temporal.ChronoUnit
 import javax.inject.Inject
+import javax.inject.Singleton
 
+@Singleton
 @BindType(installIn = BindType.Component.SINGLETON, to = CalendarRepository::class)
 class CalendarRepositoryImpl
     @Inject
@@ -73,6 +77,7 @@ class CalendarRepositoryImpl
             uri: Uri,
             selection: String?,
             selectionArgs: Array<String>?,
+            sortOrder: String? = null,
         ): android.database.Cursor? {
             if (supportsEventTypeColumn) {
                 try {
@@ -81,7 +86,7 @@ class CalendarRepositoryImpl
                         getEventProjection(includeEventType = true),
                         selection,
                         selectionArgs,
-                        null,
+                        sortOrder,
                     )
                 } catch (e: IllegalArgumentException) {
                     logcat {
@@ -96,7 +101,7 @@ class CalendarRepositoryImpl
                 getEventProjection(includeEventType = false),
                 selection,
                 selectionArgs,
-                null,
+                sortOrder,
             )
         }
 
@@ -134,7 +139,7 @@ class CalendarRepositoryImpl
                     )
 
                 val selection = "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ?"
-                val selectionArgs = arrayOf(CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR.toString())
+                val selectionArgs = arrayOf(CalendarContract.Calendars.CAL_ACCESS_READ.toString())
 
                 val cursor =
                     context.contentResolver.query(
@@ -151,7 +156,14 @@ class CalendarRepositoryImpl
                         val displayName = it.getString(1) ?: ""
                         val accountName = it.getString(2) ?: ""
                         val color = it.getInt(3)
-                        calendars.add(DeviceCalendar(id, displayName, accountName, color))
+                        val accessLevel =
+                            if (it.columnCount > 4 && !it.isNull(4)) {
+                                it.getInt(4)
+                            } else {
+                                CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR
+                            }
+                        val isWritable = accessLevel >= CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR
+                        calendars.add(DeviceCalendar(id, displayName, accountName, color, isWritable))
                     }
                 }
                 return@withContext ImmutableList.copyOf(calendars)
@@ -178,7 +190,7 @@ class CalendarRepositoryImpl
 
                 val endMillis =
                     parsedYearMonth.atEndOfMonth()
-                        .atTime(23, 59, 59)
+                        .atTime(LocalTime.MAX)
                         .atZone(ZoneId.systemDefault())
                         .toInstant()
                         .toEpochMilli()
@@ -219,10 +231,17 @@ class CalendarRepositoryImpl
 
                     while (it.moveToNext()) {
                         val eventId = it.getLong(idIdx)
-                        val title = it.getString(titleIdx)
+                        val title = it.getString(titleIdx).orEmpty()
                         val begin = it.getLong(beginIdx)
                         val end = it.getLong(endIdx)
                         val isAllDay = it.getInt(allDayIdx) == 1
+                        if (isAllDay) {
+                            val utcYearMonth =
+                                YearMonth.from(Instant.ofEpochMilli(begin).atZone(ZoneOffset.UTC).toLocalDate())
+                            if (utcYearMonth != parsedYearMonth) {
+                                continue
+                            }
+                        }
                         val color = it.getInt(colorIdx)
                         val description = it.getString(descIdx)
                         val location = it.getString(locIdx)
@@ -266,7 +285,9 @@ class CalendarRepositoryImpl
                     }
                 }
 
-                return@withContext ImmutableList.copyOf(events.sortedBy { it.startTime })
+                return@withContext ImmutableList.copyOf(
+                    events.distinctBy { it.id to it.startTime }.sortedBy { it.startTime },
+                )
             }
 
         override suspend fun getNextUpcomingEvent(allowedCalendarIds: ImmutableList<Long>): Event? =
@@ -299,7 +320,13 @@ class CalendarRepositoryImpl
                     selectionArgs = arrayOf(now.toEpochMilli().toString())
                 }
 
-                val cursor = queryInstances(uri, selection, selectionArgs)
+                val cursor =
+                    queryInstances(
+                        uri = uri,
+                        selection = selection,
+                        selectionArgs = selectionArgs,
+                        sortOrder = "${CalendarContract.Instances.BEGIN} ASC",
+                    )
 
                 var nextEvent: Event? = null
                 cursor?.use {
@@ -321,7 +348,7 @@ class CalendarRepositoryImpl
                     if (it.moveToFirst()) {
                         do {
                             val eventId = it.getLong(idIdx)
-                            val title = it.getString(titleIdx)
+                            val title = it.getString(titleIdx).orEmpty()
                             val begin = it.getLong(beginIdx)
                             val end = it.getLong(endIdx)
                             val isAllDay = it.getInt(allDayIdx) == 1

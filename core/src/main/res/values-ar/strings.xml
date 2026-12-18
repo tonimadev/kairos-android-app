@@ -361,4 +361,6 @@
     <string name="event_suggestion_action_create">إنشاء</string>
     <string name="event_suggestion_created">تم إنشاء الحدث</string>
     <string name="event_suggestion_failed">تعذّر إنشاء الحدث</string>
+    <string name="manage_calendars_error_update">تعذر تحديث التقويم.</string>
+    <string name="manage_calendars_error_delete">تعذر حذف التقويم.</string>
 </resources>

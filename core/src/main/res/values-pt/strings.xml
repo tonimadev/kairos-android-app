@@ -361,4 +361,6 @@
     <string name="event_suggestion_action_create">Criar</string>
     <string name="event_suggestion_created">Evento criado</string>
     <string name="event_suggestion_failed">Não foi possível criar o evento</string>
+    <string name="manage_calendars_error_update">Não foi possível atualizar o calendário.</string>
+    <string name="manage_calendars_error_delete">Não foi possível excluir o calendário.</string>
 </resources>

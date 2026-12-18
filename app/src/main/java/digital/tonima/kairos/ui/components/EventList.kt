@@ -92,7 +92,7 @@ fun EventList(
         rememberNativeAds(
             adUnitId = BuildConfig.ADMOB_NATIVE_AD_UNIT_EVENT_LIST,
             count = MAX_NATIVE_ADS,
-            enabled = !isProUser && allEvents.isNotEmpty(),
+            enabled = !isProUser,
         )
     val feed = remember(allEvents, nativeAds.size) { buildEventFeed(allEvents, nativeAds.size) }
     val adLabel = stringResource(R.string.ad_label)

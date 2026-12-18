@@ -360,4 +360,6 @@
     <string name="event_suggestion_action_create">Создать</string>
     <string name="event_suggestion_created">Событие создано</string>
     <string name="event_suggestion_failed">Не удалось создать событие</string>
+    <string name="manage_calendars_error_update">Не удалось обновить календарь.</string>
+    <string name="manage_calendars_error_delete">Не удалось удалить календарь.</string>
 </resources>

@@ -359,4 +359,6 @@
     <string name="event_suggestion_action_create">Erstellen</string>
     <string name="event_suggestion_created">Termin erstellt</string>
     <string name="event_suggestion_failed">Termin konnte nicht erstellt werden</string>
+    <string name="manage_calendars_error_update">Kalender konnte nicht aktualisiert werden.</string>
+    <string name="manage_calendars_error_delete">Kalender konnte nicht gelöscht werden.</string>
 </resources>

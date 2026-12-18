@@ -7,6 +7,7 @@ import com.paulrybitskyi.hiltbinder.BindType
 import dagger.hilt.android.qualifiers.ApplicationContext
 import digital.tonima.core.data.repository.CalendarRepository
 import digital.tonima.core.repository.AppPreferencesRepository
+import digital.tonima.core.utils.localDate
 import digital.tonima.kairos.core.R
 import digital.tonima.kairos.core.model.Event
 import digital.tonima.kairos.core.model.InsightsPeriod
@@ -42,7 +43,7 @@ class GetMeetingTimeStatsUseCaseImpl
 
             return months
                 .flatMap { calendarRepository.getEventsForMonth(it.atDay(1).toEpochDay(), allowedCalendarIds) }
-                .distinctBy { it.id }
+                .distinctBy { it.id to it.startTime }
         }
 
         override suspend operator fun invoke(period: InsightsPeriod): ImmutableList<Pair<String, Float>> {
@@ -70,11 +71,7 @@ class GetMeetingTimeStatsUseCaseImpl
 
                         val dayEvents =
                             events.filter { event ->
-                                val eventDate =
-                                    Instant.ofEpochMilli(event.startTime)
-                                        .atZone(ZoneId.systemDefault())
-                                        .toLocalDate()
-                                eventDate == day && event.durationMinutes > 0 && event.hasMeetingUrl
+                                event.localDate() == day && event.durationMinutes > 0 && event.hasMeetingUrl
                             }
 
                         val totalMinutes = dayEvents.sumOf { it.durationMinutes }
@@ -87,11 +84,7 @@ class GetMeetingTimeStatsUseCaseImpl
 
                     val dayEvents =
                         events.filter { event ->
-                            val eventDate =
-                                Instant.ofEpochMilli(event.startTime)
-                                    .atZone(ZoneId.systemDefault())
-                                    .toLocalDate()
-                            eventDate == now && event.durationMinutes > 0 && event.hasMeetingUrl
+                            event.localDate() == now && event.durationMinutes > 0 && event.hasMeetingUrl
                         }
 
                     var morning = 0f
@@ -120,18 +113,11 @@ class GetMeetingTimeStatsUseCaseImpl
 
                     val monthEvents =
                         events.filter { event ->
-                            val eventDate =
-                                Instant.ofEpochMilli(event.startTime)
-                                    .atZone(ZoneId.systemDefault())
-                                    .toLocalDate()
-                            eventDate.month == now.month && event.durationMinutes > 0 && event.hasMeetingUrl
+                            event.localDate().month == now.month && event.durationMinutes > 0 && event.hasMeetingUrl
                         }
 
                     monthEvents.forEach { event ->
-                        val date =
-                            Instant.ofEpochMilli(event.startTime)
-                                .atZone(ZoneId.systemDefault())
-                                .toLocalDate()
+                        val date = event.localDate()
                         when (date.dayOfMonth) {
                             in 1..7 -> week1 += (event.durationMinutes / 60f)
                             in 8..14 -> week2 += (event.durationMinutes / 60f)

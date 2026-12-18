@@ -1,18 +1,24 @@
 package digital.tonima.core.usecases
 
 import digital.tonima.core.data.repository.CalendarRepository
+import digital.tonima.core.repository.AppPreferencesRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ImportIcsUseCaseTest {
     private val calendarRepository = mockk<CalendarRepository>(relaxed = true)
-    private val toggleEventAlarmUseCase = mockk<ToggleEventAlarmUseCase>(relaxed = true)
+    private val appPreferencesRepository =
+        mockk<AppPreferencesRepository>(relaxed = true) {
+            every { getDisabledSeriesIds() } returns flowOf(emptySet())
+        }
 
-    private val useCase = ImportIcsUseCase(calendarRepository, toggleEventAlarmUseCase)
+    private val useCase = ImportIcsUseCase(calendarRepository, appPreferencesRepository)
 
     @Test
     fun `invoke should create calendar and insert events`() =
@@ -48,10 +54,10 @@ class ImportIcsUseCaseTest {
                 calendarRepository.createLocalCalendar("Meu Calendário", 0xFF0000)
             }
             coVerify(exactly = 1) {
-                calendarRepository.insertEvent(99L, "Reunião", null, null, any(), 0L, false)
+                calendarRepository.insertEvent(99L, "Reunião", null, null, any(), match { it > 0L }, false)
             }
             coVerify(exactly = 0) {
-                toggleEventAlarmUseCase.invoke(any(), any(), any())
+                appPreferencesRepository.setDisabledSeriesIds(any())
             } // alarms enabled, doesn't disable
         }
 
@@ -77,7 +83,7 @@ class ImportIcsUseCaseTest {
             val result = useCase(icsContent, "Meu Calendário", 0xFF0000, alarmsEnabled = false)
 
             assertTrue(result.isSuccess)
-            coVerify(exactly = 1) { toggleEventAlarmUseCase.invoke(any(), false, true) }
+            coVerify(exactly = 1) { appPreferencesRepository.setDisabledSeriesIds(setOf("101")) }
         }
 
     @Test
