@@ -18,6 +18,8 @@ dependencies {
     api(project(":core"))
     api(project(":core:model"))
 
+    implementation(libs.androidx.room.ktx)
+    implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.coroutines.play.services)
     implementation(libs.guava)
@@ -30,6 +32,7 @@ dependencies {
     implementation(libs.retrofit.kotlin.serialization)
 
     ksp(libs.androidx.hilt.compiler)
+    ksp(libs.androidx.room.compiler)
 
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.coroutines.test)

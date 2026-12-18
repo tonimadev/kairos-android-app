@@ -44,5 +44,10 @@ data class SettingsUiState(
     val alarmChallengeType: AlarmChallengeType = AlarmChallengeType.NONE,
     val challengeDifficulty: ChallengeDifficulty = ChallengeDifficulty.EASY,
     val challengeTargetCode: String? = null,
+    val isLiveCountdownEnabled: Boolean = false,
+    val isMeetingEndGuardEnabled: Boolean = false,
+    val meetingEndGuardMinutes: Int = 5,
+    val isWearWristOnlyAlarmEnabled: Boolean = false,
+    val isAutomationIntentsEnabled: Boolean = false,
     val effect: SettingsSideEffect? = null,
 )

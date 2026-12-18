@@ -22,6 +22,7 @@ import digital.tonima.core.viewmodel.AiUiState
 import digital.tonima.core.viewmodel.EventScreenUiState
 import digital.tonima.core.viewmodel.SettingsUiState
 import digital.tonima.kairos.core.ui.theme.Dimensions
+import digital.tonima.kairos.ui.viewmodel.OfflineBriefingUiState
 
 @Composable
 fun MainContent(
@@ -33,6 +34,9 @@ fun MainContent(
     aiActions: AiActions,
     windowSizeClass: WindowSizeClass? = null,
     isProUser: Boolean = true,
+    offlineBriefingState: OfflineBriefingUiState? = null,
+    onGenerateOfflineBriefing: () -> Unit = {},
+    onSpeakOfflineBriefing: () -> Unit = {},
 ) {
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -100,6 +104,9 @@ fun MainContent(
                 aiActions = aiActions,
                 aiUiState = aiUiState,
                 isProUser = isProUser,
+                offlineBriefingState = offlineBriefingState,
+                onGenerateOfflineBriefing = onGenerateOfflineBriefing,
+                onSpeakOfflineBriefing = onSpeakOfflineBriefing,
             )
         }
     } else {
@@ -117,6 +124,9 @@ fun MainContent(
             isProUser = isProUser,
             compactHeader = true,
             settingsActions = settingsActions,
+            offlineBriefingState = offlineBriefingState,
+            onGenerateOfflineBriefing = onGenerateOfflineBriefing,
+            onSpeakOfflineBriefing = onSpeakOfflineBriefing,
         )
     }
 }

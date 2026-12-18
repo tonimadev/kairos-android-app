@@ -88,4 +88,14 @@ class UpdateAppPreferenceUseCase
             repository.setChallengeDifficulty(difficulty)
 
         suspend fun setChallengeTargetCode(code: String?) = repository.setChallengeTargetCode(code)
+
+        suspend fun setLiveCountdownEnabled(enabled: Boolean) = repository.setLiveCountdownEnabled(enabled)
+
+        suspend fun setMeetingEndGuardEnabled(enabled: Boolean) = repository.setMeetingEndGuardEnabled(enabled)
+
+        suspend fun setMeetingEndGuardMinutes(minutes: Int) = repository.setMeetingEndGuardMinutes(minutes)
+
+        suspend fun setWearWristOnlyAlarmEnabled(enabled: Boolean) = repository.setWearWristOnlyAlarmEnabled(enabled)
+
+        suspend fun setAutomationIntentsEnabled(enabled: Boolean) = repository.setAutomationIntentsEnabled(enabled)
     }

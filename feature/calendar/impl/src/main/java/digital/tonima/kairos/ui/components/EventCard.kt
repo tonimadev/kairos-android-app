@@ -16,9 +16,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Checklist
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -55,6 +59,7 @@ fun EventCard(
     onEventClick: () -> Unit,
     onJoinMeeting: ((String) -> Unit)? = null, // Kept for signature compatibility
     onCopyMeetingUrl: ((String) -> Unit)? = null, // Kept for signature compatibility
+    onChecklistClick: (() -> Unit)? = null,
 ) {
     val targetCardColor by animateColorAsState(
         targetValue = MaterialTheme.colorScheme.surfaceVariant,
@@ -182,6 +187,21 @@ fun EventCard(
                             }
                         }
                     }
+                }
+
+                if (onChecklistClick != null) {
+                    IconButton(
+                        onClick = onChecklistClick,
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Checklist,
+                            contentDescription = stringResource(R.string.checklist_button_cd),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
                 }
 
                 // Custom Switch to match design

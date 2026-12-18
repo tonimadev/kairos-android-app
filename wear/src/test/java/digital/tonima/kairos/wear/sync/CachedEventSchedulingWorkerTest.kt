@@ -43,6 +43,7 @@ class CachedEventSchedulingWorkerTest {
         every { preferences.getAllDayAlarmHour() } returns flowOf(9)
         every { preferences.getDisabledEventIds() } returns flowOf(emptySet())
         every { preferences.getDisabledSeriesIds() } returns flowOf(emptySet())
+        every { preferences.isLiveCountdownEnabled() } returns flowOf(false)
     }
 
     @Test

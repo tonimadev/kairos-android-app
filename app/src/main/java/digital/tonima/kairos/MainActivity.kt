@@ -1,5 +1,6 @@
 package digital.tonima.kairos
 
+import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -12,8 +13,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import dagger.hilt.android.AndroidEntryPoint
@@ -56,10 +60,13 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+    private var pendingShortcutAction by mutableStateOf<String?>(null)
+
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        pendingShortcutAction = intent?.action
         billingManager.connect()
         subscriptionManager.connect()
         // Shows the consent form when required; ad requests stay blocked until it allows them.
@@ -113,10 +120,18 @@ class MainActivity : ComponentActivity() {
                         onPurchaseRequest = { billingManager.launchPurchaseFlow(this) },
                         onSubscriptionRequest = { subscriptionManager.launchSubscriptionFlow(this) },
                         windowSizeClass = windowSizeClass,
+                        shortcutAction = pendingShortcutAction,
+                        onShortcutHandled = { pendingShortcutAction = null },
                     )
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingShortcutAction = intent.action
     }
 
     override fun onResume() {

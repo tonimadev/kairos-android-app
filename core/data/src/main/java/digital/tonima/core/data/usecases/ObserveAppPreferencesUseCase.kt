@@ -45,6 +45,11 @@ data class AppPreferences(
     val alarmChallengeType: AlarmChallengeType = AlarmChallengeType.NONE,
     val challengeDifficulty: ChallengeDifficulty = ChallengeDifficulty.EASY,
     val challengeTargetCode: String? = null,
+    val isLiveCountdownEnabled: Boolean = false,
+    val isMeetingEndGuardEnabled: Boolean = false,
+    val meetingEndGuardMinutes: Int = 5,
+    val isWearWristOnlyAlarmEnabled: Boolean = false,
+    val isAutomationIntentsEnabled: Boolean = false,
 )
 
 @Singleton
@@ -91,6 +96,11 @@ class ObserveAppPreferencesUseCase
                         alarmChallengeType = raw.alarmChallengeType,
                         challengeDifficulty = raw.challengeDifficulty,
                         challengeTargetCode = raw.challengeTargetCode,
+                        isLiveCountdownEnabled = raw.isLiveCountdownEnabled,
+                        isMeetingEndGuardEnabled = raw.isMeetingEndGuardEnabled,
+                        meetingEndGuardMinutes = raw.meetingEndGuardMinutes,
+                        isWearWristOnlyAlarmEnabled = raw.isWearWristOnlyAlarmEnabled,
+                        isAutomationIntentsEnabled = raw.isAutomationIntentsEnabled,
                     )
                 }.distinctUntilChanged()
     }

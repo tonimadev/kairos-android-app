@@ -15,6 +15,7 @@ import dagger.assisted.AssistedInject
 import digital.tonima.core.data.usecases.CalculateDepartureTimeUseCase
 import digital.tonima.core.data.usecases.GetEventsForMonthUseCase
 import digital.tonima.core.delegates.ProUserProvider
+import digital.tonima.core.notifications.LiveEventCountdownNotifier
 import digital.tonima.core.permissions.PermissionManager
 import digital.tonima.core.repository.AppPreferencesRepository
 import digital.tonima.core.repository.AudioWarningState
@@ -178,6 +179,14 @@ class AlarmSchedulingWorker
                         }
                         selectEventForHealthCheck(eventsToSchedule)?.let { nextEvent ->
                             checkDeviceHealth(isAiUser, nextEvent)
+                            val liveCountdownEnabled =
+                                appPreferencesRepository.isLiveCountdownEnabled().firstOrNull() ?: false
+                            LiveEventCountdownNotifier.updateCountdown(
+                                context = applicationContext,
+                                enabled = liveCountdownEnabled,
+                                nextEvent = nextEvent,
+                                nowMillis = System.currentTimeMillis(),
+                            )
                         }
                     }
                     logcat { "Worker concluído com sucesso." }

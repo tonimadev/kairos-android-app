@@ -77,6 +77,11 @@ class AppPreferencesRepositoryImpl
             val ALARM_CHALLENGE_TYPE = stringPreferencesKey("alarm_challenge_type")
             val CHALLENGE_DIFFICULTY = stringPreferencesKey("challenge_difficulty")
             val CHALLENGE_TARGET_CODE = stringPreferencesKey("challenge_target_code")
+            val LIVE_COUNTDOWN_ENABLED = booleanPreferencesKey("live_countdown_enabled")
+            val MEETING_END_GUARD_ENABLED = booleanPreferencesKey("meeting_end_guard_enabled")
+            val MEETING_END_GUARD_MINUTES = intPreferencesKey("meeting_end_guard_minutes")
+            val WEAR_WRIST_ONLY_ALARM_ENABLED = booleanPreferencesKey("wear_wrist_only_alarm_enabled")
+            val AUTOMATION_INTENTS_ENABLED = booleanPreferencesKey("automation_intents_enabled")
         }
 
         private val safeData: Flow<Preferences> =
@@ -89,55 +94,62 @@ class AppPreferencesRepositoryImpl
             }
 
         override fun observeAllPreferences(): Flow<RawAppPreferences> =
-            safeData
-                .map { preferences ->
-                    RawAppPreferences(
-                        isGlobalAlarmEnabled = preferences[PreferencesKeys.GLOBAL_ALARM_ENABLED] ?: true,
-                        vibrateOnly = preferences[PreferencesKeys.VIBRATE_ONLY] ?: false,
-                        allDayAlarmsEnabled = preferences[PreferencesKeys.ALL_DAY_ALARMS_ENABLED] ?: false,
-                        allDayAlarmHour = preferences[PreferencesKeys.ALL_DAY_ALARM_HOUR] ?: 9,
-                        alarmOffsetMinutes = preferences[PreferencesKeys.ALARM_OFFSET_MINUTES] ?: 0L,
-                        isLocationAlarmEnabled = preferences[PreferencesKeys.LOCATION_ALARM_ENABLED] ?: false,
-                        preferredTransportMode =
-                            preferences[PreferencesKeys.PREFERRED_TRANSPORT_MODE] ?: "driving",
-                        enabledCalendarIds = preferences[PreferencesKeys.ENABLED_CALENDAR_IDS] ?: emptySet(),
-                        snoozeTimeMinutes = preferences[PreferencesKeys.SNOOZE_TIME_MINUTES] ?: 10,
-                        autostartSuggestionDismissed =
-                            preferences[PreferencesKeys.AUTOSTART_SUGGESTION_DISMISSED] ?: false,
-                        disabledEventIds = preferences[PreferencesKeys.DISABLED_EVENT_IDS] ?: emptySet(),
-                        disabledSeriesIds = preferences[PreferencesKeys.DISABLED_SERIES_IDS] ?: emptySet(),
-                        vibrateOnlyEventIds = preferences[PreferencesKeys.VIBRATE_ONLY_EVENT_IDS] ?: emptySet(),
-                        exactAlarmPermissionSkipped =
-                            preferences[PreferencesKeys.EXACT_ALARM_PERMISSION_SKIPPED] ?: false,
-                        fullScreenIntentPermissionSkipped =
-                            preferences[PreferencesKeys.FULL_SCREEN_INTENT_PERMISSION_SKIPPED] ?: false,
-                        skipWeekendsEnabled = preferences[PreferencesKeys.SKIP_WEEKENDS_ENABLED] ?: false,
-                        autoDismissMinutes = preferences[PreferencesKeys.AUTO_DISMISS_MINUTES] ?: 10,
-                        isTemperatureInCelsius = preferences[PreferencesKeys.TEMPERATURE_IN_CELSIUS] ?: true,
-                        isAutoJoinEnabled = preferences[PreferencesKeys.AUTO_JOIN_ENABLED] ?: false,
-                        isAutoFocusModeEnabled = preferences[PreferencesKeys.AUTO_FOCUS_MODE_ENABLED] ?: false,
-                        isEscalatingVolumeEnabled =
-                            preferences[PreferencesKeys.ESCALATING_VOLUME_ENABLED] ?: false,
-                        isAnnounceEventEnabled = preferences[PreferencesKeys.ANNOUNCE_EVENT_ENABLED] ?: false,
-                        isNotificationDedupEnabled =
-                            preferences[PreferencesKeys.NOTIFICATION_DEDUP_ENABLED] ?: false,
-                        isFocusDigestEnabled = preferences[PreferencesKeys.FOCUS_DIGEST_ENABLED] ?: false,
-                        isEventSuggestionsEnabled =
-                            preferences[PreferencesKeys.EVENT_SUGGESTIONS_ENABLED] ?: false,
-                        customRingtoneUri = preferences[PreferencesKeys.CUSTOM_RINGTONE_URI],
-                        icsSubscriptions =
-                            IcsSubscriptionCodec.decodeList(preferences[PreferencesKeys.ICS_SUBSCRIPTIONS]),
-                        alarmRules = AlarmRuleCodec.decodeList(preferences[PreferencesKeys.ALARM_RULES]),
-                        cascadeOffsetsMinutes =
-                            AlarmRuleCodec.decodeLongList(preferences[PreferencesKeys.CASCADE_OFFSETS_MINUTES]),
-                        pauseUntilEpochMillis = preferences[PreferencesKeys.PAUSE_UNTIL_EPOCH_MILLIS],
-                        alarmChallengeType =
-                            AlarmChallengeType.fromNameOrNone(preferences[PreferencesKeys.ALARM_CHALLENGE_TYPE]),
-                        challengeDifficulty =
-                            ChallengeDifficulty.fromNameOrEasy(preferences[PreferencesKeys.CHALLENGE_DIFFICULTY]),
-                        challengeTargetCode = preferences[PreferencesKeys.CHALLENGE_TARGET_CODE],
-                    )
-                }.distinctUntilChanged()
+            safeData.map(::toRawAppPreferences).distinctUntilChanged()
+
+        private fun Preferences.flag(
+            key: Preferences.Key<Boolean>,
+            default: Boolean = false,
+        ): Boolean = this[key] ?: default
+
+        private fun toRawAppPreferences(preferences: Preferences): RawAppPreferences =
+            RawAppPreferences(
+                isGlobalAlarmEnabled = preferences.flag(PreferencesKeys.GLOBAL_ALARM_ENABLED, true),
+                vibrateOnly = preferences.flag(PreferencesKeys.VIBRATE_ONLY),
+                allDayAlarmsEnabled = preferences.flag(PreferencesKeys.ALL_DAY_ALARMS_ENABLED),
+                allDayAlarmHour = preferences[PreferencesKeys.ALL_DAY_ALARM_HOUR] ?: 9,
+                alarmOffsetMinutes = preferences[PreferencesKeys.ALARM_OFFSET_MINUTES] ?: 0L,
+                isLocationAlarmEnabled = preferences.flag(PreferencesKeys.LOCATION_ALARM_ENABLED),
+                preferredTransportMode =
+                    preferences[PreferencesKeys.PREFERRED_TRANSPORT_MODE] ?: "driving",
+                enabledCalendarIds = preferences[PreferencesKeys.ENABLED_CALENDAR_IDS] ?: emptySet(),
+                snoozeTimeMinutes = preferences[PreferencesKeys.SNOOZE_TIME_MINUTES] ?: 10,
+                autostartSuggestionDismissed =
+                    preferences.flag(PreferencesKeys.AUTOSTART_SUGGESTION_DISMISSED),
+                disabledEventIds = preferences[PreferencesKeys.DISABLED_EVENT_IDS] ?: emptySet(),
+                disabledSeriesIds = preferences[PreferencesKeys.DISABLED_SERIES_IDS] ?: emptySet(),
+                vibrateOnlyEventIds = preferences[PreferencesKeys.VIBRATE_ONLY_EVENT_IDS] ?: emptySet(),
+                exactAlarmPermissionSkipped =
+                    preferences.flag(PreferencesKeys.EXACT_ALARM_PERMISSION_SKIPPED),
+                fullScreenIntentPermissionSkipped =
+                    preferences.flag(PreferencesKeys.FULL_SCREEN_INTENT_PERMISSION_SKIPPED),
+                skipWeekendsEnabled = preferences.flag(PreferencesKeys.SKIP_WEEKENDS_ENABLED),
+                autoDismissMinutes = preferences[PreferencesKeys.AUTO_DISMISS_MINUTES] ?: 10,
+                isTemperatureInCelsius = preferences.flag(PreferencesKeys.TEMPERATURE_IN_CELSIUS, true),
+                isAutoJoinEnabled = preferences.flag(PreferencesKeys.AUTO_JOIN_ENABLED),
+                isAutoFocusModeEnabled = preferences.flag(PreferencesKeys.AUTO_FOCUS_MODE_ENABLED),
+                isEscalatingVolumeEnabled = preferences.flag(PreferencesKeys.ESCALATING_VOLUME_ENABLED),
+                isAnnounceEventEnabled = preferences.flag(PreferencesKeys.ANNOUNCE_EVENT_ENABLED),
+                isNotificationDedupEnabled = preferences.flag(PreferencesKeys.NOTIFICATION_DEDUP_ENABLED),
+                isFocusDigestEnabled = preferences.flag(PreferencesKeys.FOCUS_DIGEST_ENABLED),
+                isEventSuggestionsEnabled = preferences.flag(PreferencesKeys.EVENT_SUGGESTIONS_ENABLED),
+                customRingtoneUri = preferences[PreferencesKeys.CUSTOM_RINGTONE_URI],
+                icsSubscriptions =
+                    IcsSubscriptionCodec.decodeList(preferences[PreferencesKeys.ICS_SUBSCRIPTIONS]),
+                alarmRules = AlarmRuleCodec.decodeList(preferences[PreferencesKeys.ALARM_RULES]),
+                cascadeOffsetsMinutes =
+                    AlarmRuleCodec.decodeLongList(preferences[PreferencesKeys.CASCADE_OFFSETS_MINUTES]),
+                pauseUntilEpochMillis = preferences[PreferencesKeys.PAUSE_UNTIL_EPOCH_MILLIS],
+                alarmChallengeType =
+                    AlarmChallengeType.fromNameOrNone(preferences[PreferencesKeys.ALARM_CHALLENGE_TYPE]),
+                challengeDifficulty =
+                    ChallengeDifficulty.fromNameOrEasy(preferences[PreferencesKeys.CHALLENGE_DIFFICULTY]),
+                challengeTargetCode = preferences[PreferencesKeys.CHALLENGE_TARGET_CODE],
+                isLiveCountdownEnabled = preferences.flag(PreferencesKeys.LIVE_COUNTDOWN_ENABLED),
+                isMeetingEndGuardEnabled = preferences.flag(PreferencesKeys.MEETING_END_GUARD_ENABLED),
+                meetingEndGuardMinutes = preferences[PreferencesKeys.MEETING_END_GUARD_MINUTES] ?: 5,
+                isWearWristOnlyAlarmEnabled = preferences.flag(PreferencesKeys.WEAR_WRIST_ONLY_ALARM_ENABLED),
+                isAutomationIntentsEnabled = preferences.flag(PreferencesKeys.AUTOMATION_INTENTS_ENABLED),
+            )
 
         override fun isGlobalAlarmEnabled(): Flow<Boolean> {
             return context.dataStore.data
@@ -687,6 +699,51 @@ class AppPreferencesRepositoryImpl
                 } else {
                     preferences[PreferencesKeys.CHALLENGE_TARGET_CODE] = code.trim()
                 }
+            }
+        }
+
+        override fun isLiveCountdownEnabled(): Flow<Boolean> =
+            safeData.map { preferences -> preferences[PreferencesKeys.LIVE_COUNTDOWN_ENABLED] ?: false }
+
+        override suspend fun setLiveCountdownEnabled(enabled: Boolean) {
+            context.dataStore.edit { preferences ->
+                preferences[PreferencesKeys.LIVE_COUNTDOWN_ENABLED] = enabled
+            }
+        }
+
+        override fun isMeetingEndGuardEnabled(): Flow<Boolean> =
+            safeData.map { preferences -> preferences[PreferencesKeys.MEETING_END_GUARD_ENABLED] ?: false }
+
+        override suspend fun setMeetingEndGuardEnabled(enabled: Boolean) {
+            context.dataStore.edit { preferences ->
+                preferences[PreferencesKeys.MEETING_END_GUARD_ENABLED] = enabled
+            }
+        }
+
+        override fun getMeetingEndGuardMinutes(): Flow<Int> =
+            safeData.map { preferences -> preferences[PreferencesKeys.MEETING_END_GUARD_MINUTES] ?: 5 }
+
+        override suspend fun setMeetingEndGuardMinutes(minutes: Int) {
+            context.dataStore.edit { preferences ->
+                preferences[PreferencesKeys.MEETING_END_GUARD_MINUTES] = minutes.coerceIn(1, 30)
+            }
+        }
+
+        override fun isWearWristOnlyAlarmEnabled(): Flow<Boolean> =
+            safeData.map { preferences -> preferences[PreferencesKeys.WEAR_WRIST_ONLY_ALARM_ENABLED] ?: false }
+
+        override suspend fun setWearWristOnlyAlarmEnabled(enabled: Boolean) {
+            context.dataStore.edit { preferences ->
+                preferences[PreferencesKeys.WEAR_WRIST_ONLY_ALARM_ENABLED] = enabled
+            }
+        }
+
+        override fun isAutomationIntentsEnabled(): Flow<Boolean> =
+            safeData.map { preferences -> preferences[PreferencesKeys.AUTOMATION_INTENTS_ENABLED] ?: false }
+
+        override suspend fun setAutomationIntentsEnabled(enabled: Boolean) {
+            context.dataStore.edit { preferences ->
+                preferences[PreferencesKeys.AUTOMATION_INTENTS_ENABLED] = enabled
             }
         }
 

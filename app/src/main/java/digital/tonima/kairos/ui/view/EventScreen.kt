@@ -120,14 +120,18 @@ import digital.tonima.kairos.BuildConfig.ADMOB_BANNER_AD_UNIT_HOME
 import digital.tonima.kairos.core.R
 import digital.tonima.kairos.core.ads.components.AdBannerView
 import digital.tonima.kairos.navigation.AppNavHostViewModel
+import digital.tonima.kairos.shortcuts.KairosShortcutsManager
 import digital.tonima.kairos.ui.components.AiActions
 import digital.tonima.kairos.ui.components.AiSuggestionsDialog
 import digital.tonima.kairos.ui.components.CreateEventDialog
 import digital.tonima.kairos.ui.components.EventActions
+import digital.tonima.kairos.ui.components.EventChecklistDialog
 import digital.tonima.kairos.ui.components.InsightsContent
 import digital.tonima.kairos.ui.components.MainContent
 import digital.tonima.kairos.ui.components.PermissionGate
 import digital.tonima.kairos.ui.components.SettingsActions
+import digital.tonima.kairos.ui.viewmodel.AgendaExtrasViewModel
+import digital.tonima.kairos.ui.viewmodel.OfflineBriefingUiState
 import logcat.LogPriority
 import logcat.logcat
 
@@ -137,14 +141,20 @@ fun EventScreen(
     eventViewModel: EventViewModel = hiltViewModel(),
     aiViewModel: AiViewModel = hiltViewModel(),
     settingsViewModel: SettingsViewModel = hiltViewModel(),
+    agendaExtrasViewModel: AgendaExtrasViewModel = hiltViewModel(),
     snackbarHostState: SnackbarHostState,
     onPurchaseRequest: () -> Unit,
     onSubscriptionRequest: () -> Unit,
     windowSizeClass: WindowSizeClass? = null,
+    shortcutAction: String? = null,
+    onShortcutHandled: () -> Unit = {},
 ) {
     val uiState by eventViewModel.uiState.collectAsStateWithLifecycle()
     val aiUiState by aiViewModel.uiState.collectAsStateWithLifecycle()
     val settingsUiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
+    val offlineBriefingState by agendaExtrasViewModel.briefingState.collectAsStateWithLifecycle()
+    val selectedChecklistEvent by agendaExtrasViewModel.selectedChecklistEvent.collectAsStateWithLifecycle()
+    val checklistItems by agendaExtrasViewModel.checklistItems.collectAsStateWithLifecycle()
 
     val isProUser by eventViewModel.isProUser.collectAsStateWithLifecycle()
     val isAiUser by eventViewModel.isAiUser.collectAsStateWithLifecycle()
@@ -200,52 +210,30 @@ fun EventScreen(
         }
     }
 
-    val settingsActions =
-        remember(eventViewModel, settingsViewModel) {
-            SettingsActions(
-                onToggle = { settingsViewModel.handleIntent(ToggleGlobalAlarms(it)) },
-                onDismissAutostart = { settingsViewModel.handleIntent(DismissAutostartSuggestion) },
-                onVibrateToggle = { settingsViewModel.handleIntent(ToggleVibrateOnly(it)) },
-                onAllDayAlarmsToggle = { settingsViewModel.handleIntent(ToggleAllDayAlarms(it)) },
-                onAllDayAlarmHourChanged = { settingsViewModel.handleIntent(UpdateAllDayAlarmHour(it)) },
-                onAlarmOffsetChanged = { settingsViewModel.handleIntent(UpdateAlarmOffset(it)) },
-                onSnoozeTimeChanged = { settingsViewModel.handleIntent(UpdateSnoozeTime(it)) },
-                onSkipWeekendsToggle = { settingsViewModel.handleIntent(ToggleSkipWeekends(it)) },
-                onAutoDismissMinutesChanged = { settingsViewModel.handleIntent(UpdateAutoDismissMinutes(it)) },
-                onCalendarFilterToggle = { id, enabled ->
-                    eventViewModel.handleIntent(ToggleCalendarFilter(id, enabled))
-                },
-                onLocationAlarmToggle = { settingsViewModel.handleIntent(ToggleLocationAlarm(it)) },
-                onTransportModeChanged = { settingsViewModel.handleIntent(ChangeTransportMode(it)) },
-                onTemperatureUnitToggle = { settingsViewModel.handleIntent(ToggleTemperatureUnit(it)) },
-                onEscalatingVolumeToggle = { settingsViewModel.handleIntent(ToggleEscalatingVolume(it)) },
-                onAnnounceEventToggle = { settingsViewModel.handleIntent(ToggleAnnounceEvent(it)) },
-                onNotificationDedupToggle = { settingsViewModel.handleIntent(ToggleNotificationDedup(it)) },
-                onFocusDigestToggle = { settingsViewModel.handleIntent(ToggleFocusDigest(it)) },
-                onEventSuggestionsToggle = { settingsViewModel.handleIntent(ToggleEventSuggestions(it)) },
-                onCloseSettings = { settingsViewModel.handleIntent(CloseSettings) },
-                onCustomRingtoneSelected = { settingsViewModel.handleIntent(UpdateCustomRingtoneUri(it)) },
-                onCheckPermissions = { settingsViewModel.handleIntent(CheckPermissions) },
-                onSkipExactAlarmPermission = { settingsViewModel.handleIntent(SkipExactAlarmPermission) },
-                onSkipFullScreenIntentPermission = { settingsViewModel.handleIntent(SkipFullScreenIntentPermission) },
-                onCascadeOffsetsChanged = { settingsViewModel.handleIntent(SettingsIntent.UpdateCascadeOffsets(it)) },
-                onPauseUntilChanged = { settingsViewModel.handleIntent(SettingsIntent.UpdatePauseUntil(it)) },
-                onAddAlarmRule = { settingsViewModel.handleIntent(SettingsIntent.AddAlarmRule(it)) },
-                onToggleAlarmRule = { id, enabled ->
-                    settingsViewModel.handleIntent(SettingsIntent.ToggleAlarmRule(id, enabled))
-                },
-                onDeleteAlarmRule = { settingsViewModel.handleIntent(SettingsIntent.DeleteAlarmRule(it)) },
-                onChallengeTypeChanged = {
-                    settingsViewModel.handleIntent(SettingsIntent.UpdateAlarmChallengeType(it))
-                },
-                onChallengeDifficultyChanged = {
-                    settingsViewModel.handleIntent(SettingsIntent.UpdateChallengeDifficulty(it))
-                },
-                onChallengeTargetCodeChanged = {
-                    settingsViewModel.handleIntent(SettingsIntent.UpdateChallengeTargetCode(it))
-                },
-            )
+    LaunchedEffect(shortcutAction) {
+        when (shortcutAction) {
+            KairosShortcutsManager.ACTION_SHORTCUT_CREATE_EVENT -> {
+                eventViewModel.handleIntent(ShowCreateEventDialog())
+                onShortcutHandled()
+            }
+            KairosShortcutsManager.ACTION_SHORTCUT_TOGGLE_ALARMS -> {
+                settingsViewModel.handleIntent(ToggleGlobalAlarms(!settingsUiState.isGlobalAlarmEnabled))
+                onShortcutHandled()
+            }
+            KairosShortcutsManager.ACTION_SHORTCUT_PAUSE_24H -> {
+                settingsViewModel.handleIntent(
+                    SettingsIntent.UpdatePauseUntil(System.currentTimeMillis() + 24 * 3_600_000L),
+                )
+                onShortcutHandled()
+            }
+            KairosShortcutsManager.ACTION_SHORTCUT_OFFLINE_BRIEFING -> {
+                agendaExtrasViewModel.generateOfflineBriefing(autoSpeak = true)
+                onShortcutHandled()
+            }
         }
+    }
+
+    val settingsActions = rememberSettingsActions(eventViewModel, settingsViewModel)
 
     val cannotOpenEvent = stringResource(R.string.cannot_open_event)
     val eventActions =
@@ -297,6 +285,7 @@ fun EventScreen(
                     aiViewModel.handleIntent(AiIntent.ClearVoiceEventData)
                 },
                 onInsightsPeriodChange = { eventViewModel.handleIntent(ChangeInsightsPeriod(it)) },
+                onChecklistClick = { event -> agendaExtrasViewModel.openChecklist(event.id, event.title) },
             )
         }
 
@@ -390,6 +379,9 @@ fun EventScreen(
                                     speechRecognizerLauncher,
                                 )
                             },
+                            offlineBriefingState = offlineBriefingState,
+                            onGenerateOfflineBriefing = { agendaExtrasViewModel.generateOfflineBriefing() },
+                            onSpeakOfflineBriefing = { agendaExtrasViewModel.toggleSpeakBriefing() },
                         )
                     }
                 }
@@ -453,7 +445,87 @@ fun EventScreen(
         onApproveAiAction = { aiViewModel.handleIntent(AiIntent.ApprovePendingAction) },
         onRejectAiAction = { aiViewModel.handleIntent(AiIntent.RejectPendingAction) },
     )
+
+    selectedChecklistEvent?.let { (_, title) ->
+        EventChecklistDialog(
+            eventTitle = title,
+            items = checklistItems,
+            onAddItem = agendaExtrasViewModel::addChecklistItem,
+            onToggleItem = agendaExtrasViewModel::toggleChecklistItem,
+            onDeleteItem = agendaExtrasViewModel::deleteChecklistItem,
+            onDismiss = agendaExtrasViewModel::closeChecklist,
+        )
+    }
 }
+
+@Composable
+private fun rememberSettingsActions(
+    eventViewModel: EventViewModel,
+    settingsViewModel: SettingsViewModel,
+): SettingsActions =
+    remember(eventViewModel, settingsViewModel) {
+        SettingsActions(
+            onToggle = { settingsViewModel.handleIntent(ToggleGlobalAlarms(it)) },
+            onDismissAutostart = { settingsViewModel.handleIntent(DismissAutostartSuggestion) },
+            onVibrateToggle = { settingsViewModel.handleIntent(ToggleVibrateOnly(it)) },
+            onAllDayAlarmsToggle = { settingsViewModel.handleIntent(ToggleAllDayAlarms(it)) },
+            onAllDayAlarmHourChanged = { settingsViewModel.handleIntent(UpdateAllDayAlarmHour(it)) },
+            onAlarmOffsetChanged = { settingsViewModel.handleIntent(UpdateAlarmOffset(it)) },
+            onSnoozeTimeChanged = { settingsViewModel.handleIntent(UpdateSnoozeTime(it)) },
+            onSkipWeekendsToggle = { settingsViewModel.handleIntent(ToggleSkipWeekends(it)) },
+            onAutoDismissMinutesChanged = { settingsViewModel.handleIntent(UpdateAutoDismissMinutes(it)) },
+            onCalendarFilterToggle = { id, enabled ->
+                eventViewModel.handleIntent(ToggleCalendarFilter(id, enabled))
+            },
+            onLocationAlarmToggle = { settingsViewModel.handleIntent(ToggleLocationAlarm(it)) },
+            onTransportModeChanged = { settingsViewModel.handleIntent(ChangeTransportMode(it)) },
+            onTemperatureUnitToggle = { settingsViewModel.handleIntent(ToggleTemperatureUnit(it)) },
+            onEscalatingVolumeToggle = { settingsViewModel.handleIntent(ToggleEscalatingVolume(it)) },
+            onAnnounceEventToggle = { settingsViewModel.handleIntent(ToggleAnnounceEvent(it)) },
+            onNotificationDedupToggle = { settingsViewModel.handleIntent(ToggleNotificationDedup(it)) },
+            onFocusDigestToggle = { settingsViewModel.handleIntent(ToggleFocusDigest(it)) },
+            onEventSuggestionsToggle = { settingsViewModel.handleIntent(ToggleEventSuggestions(it)) },
+            onCloseSettings = { settingsViewModel.handleIntent(CloseSettings) },
+            onCustomRingtoneSelected = { settingsViewModel.handleIntent(UpdateCustomRingtoneUri(it)) },
+            onCheckPermissions = { settingsViewModel.handleIntent(CheckPermissions) },
+            onSkipExactAlarmPermission = { settingsViewModel.handleIntent(SkipExactAlarmPermission) },
+            onSkipFullScreenIntentPermission = { settingsViewModel.handleIntent(SkipFullScreenIntentPermission) },
+            onCascadeOffsetsChanged = { settingsViewModel.handleIntent(SettingsIntent.UpdateCascadeOffsets(it)) },
+            onPauseUntilChanged = { settingsViewModel.handleIntent(SettingsIntent.UpdatePauseUntil(it)) },
+            onAddAlarmRule = { settingsViewModel.handleIntent(SettingsIntent.AddAlarmRule(it)) },
+            onToggleAlarmRule = { id, enabled ->
+                settingsViewModel.handleIntent(SettingsIntent.ToggleAlarmRule(id, enabled))
+            },
+            onDeleteAlarmRule = { settingsViewModel.handleIntent(SettingsIntent.DeleteAlarmRule(it)) },
+            onChallengeTypeChanged = {
+                settingsViewModel.handleIntent(SettingsIntent.UpdateAlarmChallengeType(it))
+            },
+            onChallengeDifficultyChanged = {
+                settingsViewModel.handleIntent(SettingsIntent.UpdateChallengeDifficulty(it))
+            },
+            onChallengeTargetCodeChanged = {
+                settingsViewModel.handleIntent(SettingsIntent.UpdateChallengeTargetCode(it))
+            },
+            onLiveCountdownToggle = {
+                settingsViewModel.handleIntent(SettingsIntent.ToggleLiveCountdown(it))
+            },
+            onMeetingEndGuardToggle = {
+                settingsViewModel.handleIntent(SettingsIntent.ToggleMeetingEndGuard(it))
+            },
+            onWearWristOnlyToggle = {
+                settingsViewModel.handleIntent(SettingsIntent.ToggleWearWristOnlyAlarm(it))
+            },
+            onAutomationIntentsToggle = {
+                settingsViewModel.handleIntent(SettingsIntent.ToggleAutomationIntents(it))
+            },
+            onExportBackup = {
+                settingsViewModel.handleIntent(SettingsIntent.ExportBackupToUri(it))
+            },
+            onImportBackup = {
+                settingsViewModel.handleIntent(SettingsIntent.ImportBackupFromUri(it))
+            },
+        )
+    }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalPermissionsApi::class)
 @Composable
@@ -470,6 +542,9 @@ private fun EventScreenContent(
     eventActions: EventActions,
     aiActions: AiActions,
     launchVoiceCapture: () -> Unit,
+    offlineBriefingState: OfflineBriefingUiState? = null,
+    onGenerateOfflineBriefing: () -> Unit = {},
+    onSpeakOfflineBriefing: () -> Unit = {},
 ) {
     val context = LocalContext.current
 
@@ -526,6 +601,9 @@ private fun EventScreenContent(
                         settingsActions,
                         aiActions,
                         isProUser,
+                        offlineBriefingState,
+                        onGenerateOfflineBriefing,
+                        onSpeakOfflineBriefing,
                     )
                 }
             } else {
@@ -539,6 +617,9 @@ private fun EventScreenContent(
                     settingsActions,
                     aiActions,
                     isProUser,
+                    offlineBriefingState,
+                    onGenerateOfflineBriefing,
+                    onSpeakOfflineBriefing,
                 )
             }
         }
@@ -555,6 +636,9 @@ private fun EventScreenTabContent(
     settingsActions: SettingsActions,
     aiActions: AiActions,
     isProUser: Boolean,
+    offlineBriefingState: OfflineBriefingUiState? = null,
+    onGenerateOfflineBriefing: () -> Unit = {},
+    onSpeakOfflineBriefing: () -> Unit = {},
 ) {
     if (uiState.selectedBottomTab == 1) {
         InsightsContent(
@@ -571,6 +655,9 @@ private fun EventScreenTabContent(
             windowSizeClass = windowSizeClass,
             aiUiState = aiUiState,
             isProUser = isProUser,
+            offlineBriefingState = offlineBriefingState,
+            onGenerateOfflineBriefing = onGenerateOfflineBriefing,
+            onSpeakOfflineBriefing = onSpeakOfflineBriefing,
         )
     }
 }

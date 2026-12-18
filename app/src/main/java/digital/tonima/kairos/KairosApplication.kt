@@ -27,6 +27,7 @@ import digital.tonima.kairos.core.ads.consent.AdsConsent
 import digital.tonima.kairos.receivers.WakeUpReceiver
 import digital.tonima.kairos.service.CalendarChangeObserver
 import digital.tonima.kairos.service.PhoneEventSyncWorker.Companion.enqueuePeriodic
+import digital.tonima.kairos.shortcuts.KairosShortcutsManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -82,6 +83,7 @@ class KairosApplication :
         }
         setupLogger()
         NotificationHelper.createNotificationChannels(this)
+        KairosShortcutsManager.publish(this)
 
         logcat(LogPriority.INFO) {
             "Kairos running in: ${DeviceInfoUtils.getProfileDescription(this)}"
