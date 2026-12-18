@@ -1,10 +1,16 @@
 package digital.tonima.kairos.ui.view
 
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.net.Uri
+import android.nfc.NfcAdapter
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
@@ -48,10 +54,13 @@ import digital.tonima.core.viewmodel.AlarmSideEffect
 import digital.tonima.core.viewmodel.AlarmViewModel
 import digital.tonima.kairos.core.R
 import digital.tonima.kairos.core.ads.components.AdBannerView
+import digital.tonima.kairos.core.model.AlarmChallengeType
 import digital.tonima.kairos.core.ui.theme.KairosTheme
+import digital.tonima.kairos.ui.components.AlarmChallengeCard
 import kotlinx.coroutines.launch
 import logcat.logcat
 import javax.inject.Inject
+import kotlin.math.sqrt
 
 @AndroidEntryPoint
 class AlarmActivity : ComponentActivity() {
@@ -64,6 +73,35 @@ class AlarmActivity : ComponentActivity() {
 
     private val viewModel: AlarmViewModel by viewModels()
     private var alarmStopped = false
+    private var lastShakeTimestamp = 0L
+
+    private val sensorManager: SensorManager? by lazy {
+        getSystemService(SENSOR_SERVICE) as? SensorManager
+    }
+    private val nfcAdapter: NfcAdapter? by lazy {
+        NfcAdapter.getDefaultAdapter(this)
+    }
+
+    private val shakeListener =
+        object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent) {
+                if (viewModel.uiState.value.challengeType != AlarmChallengeType.SHAKE) return
+                val gx = event.values[0] / SensorManager.GRAVITY_EARTH
+                val gy = event.values[1] / SensorManager.GRAVITY_EARTH
+                val gz = event.values[2] / SensorManager.GRAVITY_EARTH
+                val gForce = sqrt(gx * gx + gy * gy + gz * gz)
+                val now = System.currentTimeMillis()
+                if (gForce > SHAKE_THRESHOLD_G && now - lastShakeTimestamp > SHAKE_DEBOUNCE_MS) {
+                    lastShakeTimestamp = now
+                    viewModel.handleIntent(AlarmIntent.ShakeDetected)
+                }
+            }
+
+            override fun onAccuracyChanged(
+                sensor: Sensor?,
+                accuracy: Int,
+            ) = Unit
+        }
 
     private val finishReceiver =
         object : BroadcastReceiver() {
@@ -209,6 +247,15 @@ class AlarmActivity : ComponentActivity() {
                                 Spacer(modifier = Modifier.height(16.dp))
                             }
 
+                            AlarmChallengeCard(
+                                uiState = uiState,
+                                onMathInputChanged = { viewModel.handleIntent(AlarmIntent.UpdateMathInput(it)) },
+                                onSubmitMath = { viewModel.handleIntent(AlarmIntent.SubmitMathAnswer) },
+                                onCodeInputChanged = { viewModel.handleIntent(AlarmIntent.UpdateCodeInput(it)) },
+                                onSubmitCode = { viewModel.handleIntent(AlarmIntent.SubmitTagOrCode(it)) },
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -236,6 +283,7 @@ class AlarmActivity : ComponentActivity() {
                                     onClick = {
                                         viewModel.handleIntent(AlarmIntent.Stop)
                                     },
+                                    enabled = uiState.challengeSolved,
                                     modifier =
                                         Modifier
                                             .weight(1f)
@@ -321,8 +369,48 @@ class AlarmActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        val accelerometer = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        if (accelerometer != null) {
+            sensorManager?.registerListener(shakeListener, accelerometer, SensorManager.SENSOR_DELAY_UI)
+        }
+        nfcAdapter?.let { adapter ->
+            val nfcIntent =
+                Intent(this, javaClass).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            val pendingIntent =
+                PendingIntent.getActivity(
+                    this,
+                    0,
+                    nfcIntent,
+                    PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+            try {
+                adapter.enableForegroundDispatch(this, pendingIntent, null, null)
+            } catch (e: Exception) {
+                logcat { "NFC foreground dispatch unavailable: ${e.message}" }
+            }
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        sensorManager?.unregisterListener(shakeListener)
+        try {
+            nfcAdapter?.disableForegroundDispatch(this)
+        } catch (e: Exception) {
+            logcat { "NFC disableForegroundDispatch failed: ${e.message}" }
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        val tagId = intent.getByteArrayExtra(NfcAdapter.EXTRA_ID)
+        if (tagId != null) {
+            val hex = tagId.joinToString("") { "%02X".format(it) }
+            viewModel.handleIntent(AlarmIntent.SubmitTagOrCode(hex))
+            return
+        }
         setIntent(intent)
         alarmStopped = false
         initFromIntent(intent, startSoundIfRequested = true)
@@ -343,6 +431,7 @@ class AlarmActivity : ComponentActivity() {
                 meetingUrl = intent.getStringExtra(AlarmReceiver.EXTRA_MEETING_URL),
                 eventLocation = intent.getStringExtra(AlarmReceiver.EXTRA_EVENT_LOCATION),
                 eventEndTime = intent.getLongExtra(AlarmReceiver.EXTRA_EVENT_END_TIME, -1L),
+                challengeTypeName = intent.getStringExtra(AlarmReceiver.EXTRA_CHALLENGE_TYPE),
             ),
         )
 
@@ -376,5 +465,10 @@ class AlarmActivity : ComponentActivity() {
                 viewModel.uiState.value.uniqueId,
             )
         }
+    }
+
+    private companion object {
+        const val SHAKE_THRESHOLD_G = 2.2f
+        const val SHAKE_DEBOUNCE_MS = 300L
     }
 }

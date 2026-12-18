@@ -191,4 +191,30 @@ class IcsParserTest {
         assertTrue(events[1].isAllDay)
         assertEquals(events[1].startTime + 86_400_000L, events[1].endTime)
     }
+
+    @Test
+    fun `parseIcsWithMetadata extracts RRULE, DESCRIPTION, and unescapes text`() {
+        val ics =
+            """
+            BEGIN:VCALENDAR
+            BEGIN:VEVENT
+            UID:rec-1
+            DTSTART:20260603T100000Z
+            DTEND:20260603T110000Z
+            RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR
+            SUMMARY:Team\, Sync\; Daily
+            DESCRIPTION:Line 1\nLine 2
+            END:VEVENT
+            END:VCALENDAR
+            """.trimIndent()
+
+        val parsed = IcsParser.parseIcsWithMetadata(ics)
+
+        assertEquals(1, parsed.size)
+        val item = parsed.single()
+        assertEquals("Team, Sync; Daily", item.event.title)
+        assertEquals("Line 1\nLine 2", item.description)
+        assertEquals("FREQ=WEEKLY;BYDAY=MO,WE,FR", item.rrule)
+        assertTrue(item.event.isRecurring)
+    }
 }

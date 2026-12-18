@@ -1,14 +1,20 @@
 package digital.tonima.core.viewmodel
 
 import digital.tonima.core.analytics.Analytics
+import digital.tonima.core.data.usecases.AppPreferences
+import digital.tonima.core.data.usecases.ObserveAppPreferencesUseCase
 import digital.tonima.core.sync.WearMessagingHelper
 import digital.tonima.core.viewmodel.AlarmIntent.Init
 import digital.tonima.core.viewmodel.AlarmSideEffect.SendSnoozeBroadcast
+import digital.tonima.kairos.core.model.AlarmChallengeType
+import digital.tonima.kairos.core.model.ChallengeDifficulty
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -28,13 +34,19 @@ class AlarmViewModelTest {
     private val testDispatcher = StandardTestDispatcher()
     private val mockAnalytics: Analytics = mockk(relaxed = true)
     private val mockWearMessagingHelper: WearMessagingHelper = mockk(relaxed = true)
+    private val mockObserveAppPreferences: ObserveAppPreferencesUseCase = mockk()
+    private val prefsFlow = MutableStateFlow(mockk<AppPreferences>(relaxed = true))
 
     private lateinit var viewModel: AlarmViewModel
 
     @Before
     fun setup() {
         Dispatchers.setMain(testDispatcher)
-        viewModel = AlarmViewModel(mockAnalytics, mockWearMessagingHelper)
+        every { prefsFlow.value.alarmChallengeType } returns AlarmChallengeType.NONE
+        every { prefsFlow.value.challengeDifficulty } returns ChallengeDifficulty.EASY
+        every { prefsFlow.value.challengeTargetCode } returns null
+        every { mockObserveAppPreferences() } returns prefsFlow
+        viewModel = AlarmViewModel(mockAnalytics, mockWearMessagingHelper, mockObserveAppPreferences)
     }
 
     @After
@@ -223,5 +235,66 @@ class AlarmViewModelTest {
             viewModel.onSideEffectConsumed(AlarmSideEffect.FinishScreen)
 
             assertTrue(viewModel.uiState.value.sideEffects.none { it is AlarmSideEffect.FinishScreen })
+        }
+
+    @Test
+    fun `MATH challenge blocks Stop until solved`() =
+        runTest {
+            viewModel.handleIntent(Init("Standup", 1, 10L, 100L, null, null, challengeTypeName = "MATH"))
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.challengeSolved)
+            viewModel.handleIntent(AlarmIntent.Stop)
+            assertFalse(viewModel.didUserStopAlarm)
+
+            val parts = viewModel.uiState.value.mathQuestion.removeSuffix(" = ?").split(" + ")
+            val answer = parts[0].toInt() + parts[1].toInt()
+            viewModel.handleIntent(AlarmIntent.UpdateMathInput("${answer + 1}"))
+            viewModel.handleIntent(AlarmIntent.SubmitMathAnswer)
+            assertTrue(viewModel.uiState.value.mathError)
+            assertFalse(viewModel.didUserStopAlarm)
+
+            viewModel.handleIntent(AlarmIntent.UpdateMathInput("$answer"))
+            viewModel.handleIntent(AlarmIntent.SubmitMathAnswer)
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            assertTrue(viewModel.uiState.value.challengeSolved)
+            assertTrue(viewModel.didUserStopAlarm)
+        }
+
+    @Test
+    fun `SHAKE challenge stops alarm once required shakes reached`() =
+        runTest {
+            viewModel.handleIntent(Init("Standup", 2, 11L, 100L, null, null, challengeTypeName = "SHAKE"))
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            val required = viewModel.uiState.value.shakesRequired
+            repeat(required - 1) {
+                viewModel.handleIntent(AlarmIntent.ShakeDetected)
+                assertFalse(viewModel.uiState.value.challengeSolved)
+            }
+            viewModel.handleIntent(AlarmIntent.ShakeDetected)
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            assertTrue(viewModel.uiState.value.challengeSolved)
+            assertTrue(viewModel.didUserStopAlarm)
+        }
+
+    @Test
+    fun `QR_OR_NFC challenge validates expected tag or code`() =
+        runTest {
+            every { prefsFlow.value.challengeTargetCode } returns "TAG-42"
+            viewModel.handleIntent(Init("Standup", 3, 12L, 100L, null, null, challengeTypeName = "QR_OR_NFC"))
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            viewModel.handleIntent(AlarmIntent.SubmitTagOrCode("WRONG"))
+            assertTrue(viewModel.uiState.value.codeError)
+            assertFalse(viewModel.didUserStopAlarm)
+
+            viewModel.handleIntent(AlarmIntent.SubmitTagOrCode("tag-42"))
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            assertTrue(viewModel.uiState.value.challengeSolved)
+            assertTrue(viewModel.didUserStopAlarm)
         }
 }

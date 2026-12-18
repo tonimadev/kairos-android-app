@@ -4,11 +4,17 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import digital.tonima.core.analytics.Analytics
+import digital.tonima.core.data.usecases.ObserveAppPreferencesUseCase
 import digital.tonima.core.sync.WearMessagingHelper
+import digital.tonima.kairos.core.model.AlarmChallengeType
+import digital.tonima.kairos.core.model.ChallengeDifficulty
+import digital.tonima.kairos.core.model.MathChallenge
+import digital.tonima.kairos.core.model.MathChallengeGenerator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -19,11 +25,13 @@ class AlarmViewModel
     constructor(
         private val analytics: Analytics,
         private val wearMessagingHelper: WearMessagingHelper,
+        private val observeAppPreferencesUseCase: ObserveAppPreferencesUseCase,
     ) : ViewModel() {
         private val _uiState = MutableStateFlow(AlarmUiState())
         val uiState = _uiState.asStateFlow()
 
         private var userStoppedAlarm = false
+        private var currentMathChallenge: MathChallenge? = null
 
         val didUserStopAlarm: Boolean get() = userStoppedAlarm
 
@@ -38,6 +46,13 @@ class AlarmViewModel
                 AlarmIntent.Stop -> onStop()
                 AlarmIntent.JoinMeeting -> onJoinMeeting()
                 AlarmIntent.OpenMap -> onOpenMap()
+                is AlarmIntent.UpdateMathInput ->
+                    _uiState.update { it.copy(mathInput = intent.value, mathError = false) }
+                AlarmIntent.SubmitMathAnswer -> onSubmitMathAnswer()
+                AlarmIntent.ShakeDetected -> onShakeDetected()
+                is AlarmIntent.UpdateCodeInput ->
+                    _uiState.update { it.copy(codeInput = intent.value, codeError = false) }
+                is AlarmIntent.SubmitTagOrCode -> onSubmitTagOrCode(intent.code)
             }
         }
 
@@ -52,6 +67,43 @@ class AlarmViewModel
                     eventLocation = intent.eventLocation,
                     eventEndTime = intent.eventEndTime,
                 )
+            }
+            viewModelScope.launch {
+                val prefs = observeAppPreferencesUseCase().firstOrNull()
+                val typeFromIntent =
+                    intent.challengeTypeName?.let { AlarmChallengeType.fromNameOrNone(it) }
+                val effectiveType =
+                    typeFromIntent ?: prefs?.alarmChallengeType ?: AlarmChallengeType.NONE
+                val difficulty = prefs?.challengeDifficulty ?: ChallengeDifficulty.EASY
+                val expectedCode = prefs?.challengeTargetCode
+
+                val mathChallenge =
+                    if (effectiveType == AlarmChallengeType.MATH) {
+                        MathChallengeGenerator.generate(difficulty)
+                    } else {
+                        null
+                    }
+                currentMathChallenge = mathChallenge
+                _uiState.update {
+                    it.copy(
+                        challengeType = effectiveType,
+                        challengeDifficulty = difficulty,
+                        mathQuestion = mathChallenge?.question.orEmpty(),
+                        mathInput = "",
+                        mathError = false,
+                        shakesCompleted = 0,
+                        shakesRequired =
+                            if (effectiveType == AlarmChallengeType.SHAKE) {
+                                difficulty.shakesRequired
+                            } else {
+                                0
+                            },
+                        expectedTagCode = expectedCode,
+                        codeInput = "",
+                        codeError = false,
+                        challengeSolved = effectiveType == AlarmChallengeType.NONE,
+                    )
+                }
             }
         }
 
@@ -93,8 +145,9 @@ class AlarmViewModel
         }
 
         private fun onStop() {
-            userStoppedAlarm = true
             val state = _uiState.value
+            if (!state.challengeSolved) return
+            userStoppedAlarm = true
 
             analytics.logEvent(
                 Analytics.EVENT_ALARM_STOP,
@@ -106,6 +159,46 @@ class AlarmViewModel
             }
 
             _uiState.update { it.copy(sideEffects = it.sideEffects + AlarmSideEffect.FinishScreen) }
+        }
+
+        private fun onSubmitMathAnswer() {
+            val challenge = currentMathChallenge ?: return
+            if (MathChallengeGenerator.isAnswerCorrect(challenge, _uiState.value.mathInput)) {
+                _uiState.update { it.copy(challengeSolved = true, mathError = false) }
+                onStop()
+            } else {
+                _uiState.update { it.copy(mathError = true) }
+            }
+        }
+
+        private fun onShakeDetected() {
+            val state = _uiState.value
+            if (state.challengeType != AlarmChallengeType.SHAKE || state.challengeSolved) return
+            val next = (state.shakesCompleted + 1).coerceAtMost(state.shakesRequired)
+            val solved = next >= state.shakesRequired
+            _uiState.update { it.copy(shakesCompleted = next, challengeSolved = solved) }
+            if (solved) {
+                onStop()
+            }
+        }
+
+        private fun onSubmitTagOrCode(code: String) {
+            val state = _uiState.value
+            if (state.challengeType != AlarmChallengeType.QR_OR_NFC || state.challengeSolved) return
+            val trimmed = code.trim()
+            val expected = state.expectedTagCode?.trim()
+            val matches =
+                if (expected.isNullOrEmpty()) {
+                    trimmed.isNotEmpty()
+                } else {
+                    trimmed.equals(expected, ignoreCase = true)
+                }
+            if (matches) {
+                _uiState.update { it.copy(challengeSolved = true, codeError = false) }
+                onStop()
+            } else {
+                _uiState.update { it.copy(codeError = true) }
+            }
         }
 
         private fun onJoinMeeting() {

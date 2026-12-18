@@ -193,7 +193,14 @@ class CalendarScreensTest {
     }
 
     private fun renderImport(onBack: () -> Unit = {}): ImportCalendarViewModel {
-        val viewModel = ImportCalendarViewModel(importIcs, app)
+        val viewModel =
+            ImportCalendarViewModel(
+                importIcsUseCase = importIcs,
+                observeAppPreferencesUseCase = mockk(relaxed = true),
+                updateAppPreferenceUseCase = mockk(relaxed = true),
+                syncIcsSubscriptionUseCase = mockk(relaxed = true),
+                context = app,
+            )
         compose.setContent { ImportCalendarScreen(viewModel = viewModel, onNavigateBack = onBack) }
         return viewModel
     }

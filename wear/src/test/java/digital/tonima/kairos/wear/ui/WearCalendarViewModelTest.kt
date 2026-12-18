@@ -20,7 +20,11 @@ import digital.tonima.core.repository.AppPreferencesRepository
 import digital.tonima.core.repository.RawAppPreferences
 import digital.tonima.core.sync.WearSyncSchema.PATH_REQUEST_SYNC
 import digital.tonima.core.viewmodel.uimodel.EventUiModel
+import digital.tonima.kairos.core.model.AlarmChallengeType
+import digital.tonima.kairos.core.model.AlarmRule
+import digital.tonima.kairos.core.model.ChallengeDifficulty
 import digital.tonima.kairos.core.model.Event
+import digital.tonima.kairos.core.model.IcsSubscription
 import digital.tonima.kairos.wear.sync.SyncActions
 import digital.tonima.kairos.wear.sync.WearEventCache
 import io.mockk.every
@@ -122,6 +126,34 @@ class WearCalendarViewModelTest {
         override suspend fun setDisabledSeriesIds(ids: Set<String>) {
             disabledSeries.value = ids
         }
+
+        override fun getIcsSubscriptions(): Flow<List<IcsSubscription>> = flowOf(emptyList())
+
+        override suspend fun setIcsSubscriptions(subscriptions: List<IcsSubscription>) = Unit
+
+        override fun getAlarmRules(): Flow<List<AlarmRule>> = flowOf(emptyList())
+
+        override suspend fun setAlarmRules(rules: List<AlarmRule>) = Unit
+
+        override fun getCascadeOffsetsMinutes(): Flow<List<Long>> = flowOf(emptyList())
+
+        override suspend fun setCascadeOffsetsMinutes(offsets: List<Long>) = Unit
+
+        override fun getPauseUntilEpochMillis(): Flow<Long?> = flowOf(null)
+
+        override suspend fun setPauseUntilEpochMillis(epochMillis: Long?) = Unit
+
+        override fun getAlarmChallengeType(): Flow<AlarmChallengeType> = flowOf(AlarmChallengeType.NONE)
+
+        override suspend fun setAlarmChallengeType(type: AlarmChallengeType) = Unit
+
+        override fun getChallengeDifficulty(): Flow<ChallengeDifficulty> = flowOf(ChallengeDifficulty.EASY)
+
+        override suspend fun setChallengeDifficulty(difficulty: ChallengeDifficulty) = Unit
+
+        override fun getChallengeTargetCode(): Flow<String?> = flowOf(null)
+
+        override suspend fun setChallengeTargetCode(code: String?) = Unit
 
         override fun getVibrateOnlyEventIds(): Flow<Set<String>> = vibrateOnlyEventIds
 

@@ -86,6 +86,7 @@ import digital.tonima.core.viewmodel.EventIntent.UpgradeToProIARequest
 import digital.tonima.core.viewmodel.EventIntent.UpgradeToProRequest
 import digital.tonima.core.viewmodel.EventScreenUiState
 import digital.tonima.core.viewmodel.EventViewModel
+import digital.tonima.core.viewmodel.SettingsIntent
 import digital.tonima.core.viewmodel.SettingsIntent.ChangeTransportMode
 import digital.tonima.core.viewmodel.SettingsIntent.CheckPermissions
 import digital.tonima.core.viewmodel.SettingsIntent.CloseSettings
@@ -227,6 +228,22 @@ fun EventScreen(
                 onCheckPermissions = { settingsViewModel.handleIntent(CheckPermissions) },
                 onSkipExactAlarmPermission = { settingsViewModel.handleIntent(SkipExactAlarmPermission) },
                 onSkipFullScreenIntentPermission = { settingsViewModel.handleIntent(SkipFullScreenIntentPermission) },
+                onCascadeOffsetsChanged = { settingsViewModel.handleIntent(SettingsIntent.UpdateCascadeOffsets(it)) },
+                onPauseUntilChanged = { settingsViewModel.handleIntent(SettingsIntent.UpdatePauseUntil(it)) },
+                onAddAlarmRule = { settingsViewModel.handleIntent(SettingsIntent.AddAlarmRule(it)) },
+                onToggleAlarmRule = { id, enabled ->
+                    settingsViewModel.handleIntent(SettingsIntent.ToggleAlarmRule(id, enabled))
+                },
+                onDeleteAlarmRule = { settingsViewModel.handleIntent(SettingsIntent.DeleteAlarmRule(it)) },
+                onChallengeTypeChanged = {
+                    settingsViewModel.handleIntent(SettingsIntent.UpdateAlarmChallengeType(it))
+                },
+                onChallengeDifficultyChanged = {
+                    settingsViewModel.handleIntent(SettingsIntent.UpdateChallengeDifficulty(it))
+                },
+                onChallengeTargetCodeChanged = {
+                    settingsViewModel.handleIntent(SettingsIntent.UpdateChallengeTargetCode(it))
+                },
             )
         }
 

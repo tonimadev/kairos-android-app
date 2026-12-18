@@ -9,9 +9,18 @@ import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.abs
 
+data class IcsParsedEvent(
+    val event: Event,
+    val description: String? = null,
+    val rrule: String? = null,
+    val uid: String? = null,
+)
+
 object IcsParser {
-    fun parseIcs(content: String): List<Event> {
-        val events = mutableListOf<Event>()
+    fun parseIcs(content: String): List<Event> = parseIcsWithMetadata(content).map { it.event }
+
+    fun parseIcsWithMetadata(content: String): List<IcsParsedEvent> {
+        val events = mutableListOf<IcsParsedEvent>()
         // unfold lines (ICS can wrap lines with CRLF + space)
         val unfoldedContent = content.replace(Regex("\\r?\\n[ \t]"), "")
         val lines = unfoldedContent.lines()
@@ -30,7 +39,7 @@ object IcsParser {
                 }
                 trimmedLine == "END:VEVENT" -> {
                     if (inEvent) {
-                        current.toEvent(events.size)?.let { events.add(it) }
+                        current.toParsedEvent(events.size)?.let { events.add(it) }
                     }
                     inEvent = false
                     inAlarm = false
@@ -65,6 +74,8 @@ object IcsParser {
             "DTEND" -> current.endTime = parseTime(valuePart, extractTzid(keyPart)).first
             "DURATION" -> current.durationMs = parseDurationMillis(valuePart)
             "LOCATION" -> current.location = valuePart
+            "DESCRIPTION" -> current.description = valuePart
+            "RRULE" -> current.rrule = valuePart
             "UID" -> current.uid = valuePart
         }
     }
@@ -137,10 +148,12 @@ object IcsParser {
         var endTime = 0L
         var durationMs: Long? = null
         var location: String? = null
+        var description: String? = null
+        var rrule: String? = null
         var isAllDay = false
         var uid = ""
 
-        fun toEvent(eventIndex: Int): Event? {
+        fun toParsedEvent(eventIndex: Int): IcsParsedEvent? {
             if (title.isEmpty() || startTime == 0L) return null
             val resolvedEndTime =
                 when {
@@ -155,15 +168,36 @@ object IcsParser {
                 } else {
                     System.currentTimeMillis() + eventIndex
                 }
-            return Event(
-                id = id,
-                title = title.replace("\\,", ",").replace("\\n", "\n"),
-                startTime = startTime,
-                endTime = resolvedEndTime,
-                isAllDay = isAllDay,
-                location = location?.replace("\\,", ",")?.replace("\\n", "\n"),
+            val normalizedRrule =
+                rrule
+                    ?.trim()
+                    ?.removePrefix("RRULE:")
+                    ?.takeIf { it.contains("FREQ=", ignoreCase = true) }
+            val event =
+                Event(
+                    id = id,
+                    title = unescapeIcsText(title),
+                    startTime = startTime,
+                    endTime = resolvedEndTime,
+                    isAllDay = isAllDay,
+                    isRecurring = normalizedRrule != null,
+                    location = location?.let(::unescapeIcsText),
+                )
+            return IcsParsedEvent(
+                event = event,
+                description = description?.let(::unescapeIcsText),
+                rrule = normalizedRrule,
+                uid = uid.takeIf { it.isNotBlank() },
             )
         }
+
+        private fun unescapeIcsText(raw: String): String =
+            raw
+                .replace("\\n", "\n")
+                .replace("\\N", "\n")
+                .replace("\\,", ",")
+                .replace("\\;", ";")
+                .replace("\\\\", "\\")
     }
 
     private const val MILLIS_PER_SECOND = 1_000L

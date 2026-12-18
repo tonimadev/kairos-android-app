@@ -17,6 +17,7 @@ import com.google.android.gms.ads.MobileAds
 import dagger.hilt.android.HiltAndroidApp
 import digital.tonima.core.analytics.CrashReporter
 import digital.tonima.core.analytics.coroutineExceptionHandler
+import digital.tonima.core.data.service.IcsSubscriptionSyncWorker
 import digital.tonima.core.delegates.ProUserProvider
 import digital.tonima.core.repository.AppPreferencesRepository
 import digital.tonima.core.service.AlarmSchedulingWorker
@@ -145,6 +146,21 @@ class KairosApplication :
             "event-scheduler",
             ExistingPeriodicWorkPolicy.KEEP,
             repeatingRequest,
+        )
+
+        val icsConstraints =
+            Constraints
+                .Builder()
+                .setRequiredNetworkType(NetworkType.CONNECTED)
+                .build()
+        val icsSyncRequest =
+            PeriodicWorkRequestBuilder<IcsSubscriptionSyncWorker>(6, TimeUnit.HOURS)
+                .setConstraints(icsConstraints)
+                .build()
+        workManager.enqueueUniquePeriodicWork(
+            IcsSubscriptionSyncWorker.WORK_NAME,
+            ExistingPeriodicWorkPolicy.KEEP,
+            icsSyncRequest,
         )
     }
 }

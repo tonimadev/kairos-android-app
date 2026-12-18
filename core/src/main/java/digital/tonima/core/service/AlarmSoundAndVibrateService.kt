@@ -73,6 +73,9 @@ class AlarmSoundAndVibrateService : Service() {
             meetingUrl: String? = null,
             eventLocation: String? = null,
             eventEndTime: Long = -1L,
+            ruleVibrateOnly: Boolean = false,
+            ruleForceRing: Boolean = false,
+            challengeType: String? = null,
         ) {
             val intent =
                 Intent(context, AlarmSoundAndVibrateService::class.java).apply {
@@ -86,6 +89,11 @@ class AlarmSoundAndVibrateService : Service() {
                     putExtra(AlarmReceiver.EXTRA_MEETING_URL, meetingUrl)
                     putExtra(AlarmReceiver.EXTRA_EVENT_LOCATION, eventLocation)
                     putExtra(AlarmReceiver.EXTRA_EVENT_END_TIME, eventEndTime)
+                    putExtra(AlarmReceiver.EXTRA_RULE_VIBRATE_ONLY, ruleVibrateOnly)
+                    putExtra(AlarmReceiver.EXTRA_RULE_FORCE_RING, ruleForceRing)
+                    if (challengeType != null) {
+                        putExtra(AlarmReceiver.EXTRA_CHALLENGE_TYPE, challengeType)
+                    }
                 }
             try {
                 ContextCompat.startForegroundService(context, intent)
@@ -184,8 +192,20 @@ class AlarmSoundAndVibrateService : Service() {
                 val meetingUrl = intent.getStringExtra(AlarmReceiver.EXTRA_MEETING_URL)
                 val eventLocation = intent.getStringExtra(AlarmReceiver.EXTRA_EVENT_LOCATION)
                 val eventEndTime = intent.getLongExtra(AlarmReceiver.EXTRA_EVENT_END_TIME, -1L)
+                val ruleVibrateOnly = intent.getBooleanExtra(AlarmReceiver.EXTRA_RULE_VIBRATE_ONLY, false)
+                val ruleForceRing = intent.getBooleanExtra(AlarmReceiver.EXTRA_RULE_FORCE_RING, false)
+                val challengeType = intent.getStringExtra(AlarmReceiver.EXTRA_CHALLENGE_TYPE)
 
-                ensureForeground(eventTitle, uniqueId, eventId, startTime, meetingUrl, eventLocation, eventEndTime)
+                ensureForeground(
+                    eventTitle = eventTitle,
+                    uniqueId = uniqueId,
+                    eventId = eventId,
+                    startTime = startTime,
+                    meetingUrl = meetingUrl,
+                    eventLocation = eventLocation,
+                    eventEndTime = eventEndTime,
+                    challengeType = challengeType,
+                )
 
                 val prefs =
                     crashReporter.runOrReport<RawAppPreferences?>(
@@ -195,8 +215,13 @@ class AlarmSoundAndVibrateService : Service() {
                         runBlocking { AppPreferencesRepositoryImpl(applicationContext).observeAllPreferences().first() }
                     }
                 val vibrateOnly =
-                    (prefs?.vibrateOnly == true) ||
-                        (prefs?.vibrateOnlyEventIds?.contains(uniqueId.toString()) == true)
+                    if (ruleForceRing) {
+                        false
+                    } else {
+                        (prefs?.vibrateOnly == true) ||
+                            (prefs?.vibrateOnlyEventIds?.contains(uniqueId.toString()) == true) ||
+                            ruleVibrateOnly
+                    }
                 val autoDismissMinutes = prefs?.autoDismissMinutes ?: 10
 
                 autoDismissJob?.cancel()
@@ -369,6 +394,7 @@ class AlarmSoundAndVibrateService : Service() {
         meetingUrl: String? = null,
         eventLocation: String? = null,
         eventEndTime: Long = -1L,
+        challengeType: String? = null,
     ) {
         val isWatch = packageManager.hasSystemFeature("android.hardware.type.watch")
         val fullScreenPendingIntent =
@@ -392,6 +418,9 @@ class AlarmSoundAndVibrateService : Service() {
                         putExtra(AlarmReceiver.EXTRA_MEETING_URL, meetingUrl)
                         putExtra(AlarmReceiver.EXTRA_EVENT_LOCATION, eventLocation)
                         putExtra(AlarmReceiver.EXTRA_EVENT_END_TIME, eventEndTime)
+                        if (challengeType != null) {
+                            putExtra(AlarmReceiver.EXTRA_CHALLENGE_TYPE, challengeType)
+                        }
                     }
                 PendingIntent.getActivity(
                     applicationContext,
@@ -438,18 +467,23 @@ class AlarmSoundAndVibrateService : Service() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
 
+        val hasChallenge = !challengeType.isNullOrBlank() && challengeType != "NONE"
         val stopIntent =
             Intent(this, AlarmSoundAndVibrateService::class.java).apply {
                 action = ACTION_STOP_ALARM
                 putExtra(EXTRA_UNIQUE_ID, uniqueId)
             }
         val stopPendingIntent =
-            PendingIntent.getService(
-                this,
-                uniqueId,
-                stopIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
+            if (hasChallenge && fullScreenPendingIntent != null) {
+                fullScreenPendingIntent
+            } else {
+                PendingIntent.getService(
+                    this,
+                    uniqueId,
+                    stopIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+            }
 
         val joinMeetingPendingIntent =
             meetingUrl?.let {

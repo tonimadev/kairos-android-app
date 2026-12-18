@@ -111,7 +111,39 @@ class SettingsViewModel
                         updateAppPreferenceUseCase.setCustomRingtoneUri(intent.uri)
                         _uiState.update { it.copy(customRingtoneUri = intent.uri) }
                     }
+                    else -> handleAdvancedAlarmIntent(intent)
                 }
+            }
+        }
+
+        private suspend fun handleAdvancedAlarmIntent(intent: SettingsIntent) {
+            when (intent) {
+                is SettingsIntent.UpdateCascadeOffsets ->
+                    updateAppPreferenceUseCase.setCascadeOffsetsMinutes(intent.offsets)
+                is SettingsIntent.UpdatePauseUntil ->
+                    updateAppPreferenceUseCase.setPauseUntilEpochMillis(intent.epochMillis)
+                is SettingsIntent.AddAlarmRule -> {
+                    val updated = _uiState.value.alarmRules + intent.rule
+                    updateAppPreferenceUseCase.setAlarmRules(updated)
+                }
+                is SettingsIntent.ToggleAlarmRule -> {
+                    val updated =
+                        _uiState.value.alarmRules.map {
+                            if (it.id == intent.ruleId) it.copy(enabled = intent.enabled) else it
+                        }
+                    updateAppPreferenceUseCase.setAlarmRules(updated)
+                }
+                is SettingsIntent.DeleteAlarmRule -> {
+                    val updated = _uiState.value.alarmRules.filterNot { it.id == intent.ruleId }
+                    updateAppPreferenceUseCase.setAlarmRules(updated)
+                }
+                is SettingsIntent.UpdateAlarmChallengeType ->
+                    updateAppPreferenceUseCase.setAlarmChallengeType(intent.type)
+                is SettingsIntent.UpdateChallengeDifficulty ->
+                    updateAppPreferenceUseCase.setChallengeDifficulty(intent.difficulty)
+                is SettingsIntent.UpdateChallengeTargetCode ->
+                    updateAppPreferenceUseCase.setChallengeTargetCode(intent.code)
+                else -> Unit
             }
         }
 
@@ -146,6 +178,12 @@ class SettingsViewModel
                         isFocusDigestEnabled = appPrefs.isFocusDigestEnabled,
                         isEventSuggestionsEnabled = appPrefs.isEventSuggestionsEnabled,
                         customRingtoneUri = appPrefs.customRingtoneUri,
+                        alarmRules = appPrefs.alarmRules,
+                        cascadeOffsetsMinutes = appPrefs.cascadeOffsetsMinutes,
+                        pauseUntilEpochMillis = appPrefs.pauseUntilEpochMillis,
+                        alarmChallengeType = appPrefs.alarmChallengeType,
+                        challengeDifficulty = appPrefs.challengeDifficulty,
+                        challengeTargetCode = appPrefs.challengeTargetCode,
                     )
                 }
             }.launchIn(viewModelScope)

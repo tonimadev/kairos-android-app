@@ -2,6 +2,9 @@ package digital.tonima.core.viewmodel
 
 import androidx.compose.runtime.Immutable
 import digital.tonima.core.repository.AudioWarningState
+import digital.tonima.kairos.core.model.AlarmChallengeType
+import digital.tonima.kairos.core.model.AlarmRule
+import digital.tonima.kairos.core.model.ChallengeDifficulty
 
 @Immutable
 data class SettingsUiState(
@@ -35,5 +38,11 @@ data class SettingsUiState(
     val skippedExactAlarmPermission: Boolean = false,
     val skippedFullScreenIntentPermission: Boolean = false,
     val audioWarning: AudioWarningState = AudioWarningState.NORMAL,
+    val alarmRules: List<AlarmRule> = emptyList(),
+    val cascadeOffsetsMinutes: List<Long> = emptyList(),
+    val pauseUntilEpochMillis: Long? = null,
+    val alarmChallengeType: AlarmChallengeType = AlarmChallengeType.NONE,
+    val challengeDifficulty: ChallengeDifficulty = ChallengeDifficulty.EASY,
+    val challengeTargetCode: String? = null,
     val effect: SettingsSideEffect? = null,
 )

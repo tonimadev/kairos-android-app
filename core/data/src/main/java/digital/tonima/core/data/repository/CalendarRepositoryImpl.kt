@@ -438,6 +438,7 @@ class CalendarRepositoryImpl
             startTime: Long,
             endTime: Long,
             isAllDay: Boolean,
+            rrule: String?,
         ): Long? =
             withContext(Dispatchers.IO) {
                 if (!hasWriteCalendarPermission()) {
@@ -447,13 +448,18 @@ class CalendarRepositoryImpl
 
                 val values =
                     android.content.ContentValues().apply {
-                        if (isAllDay) {
-                            put(CalendarContract.Events.DTSTART, startTime)
+                        put(CalendarContract.Events.DTSTART, startTime)
+                        if (!rrule.isNullOrBlank()) {
+                            put(CalendarContract.Events.RRULE, rrule)
+                            val durationSeconds =
+                                ((endTime - startTime) / MILLIS_PER_SECOND).coerceAtLeast(MIN_RRULE_DURATION_SECONDS)
+                            put(CalendarContract.Events.DURATION, "P${durationSeconds}S")
+                        } else {
                             put(CalendarContract.Events.DTEND, endTime)
+                        }
+                        if (isAllDay) {
                             put(CalendarContract.Events.EVENT_TIMEZONE, "UTC")
                         } else {
-                            put(CalendarContract.Events.DTSTART, startTime)
-                            put(CalendarContract.Events.DTEND, endTime)
                             put(CalendarContract.Events.EVENT_TIMEZONE, ZoneId.systemDefault().id)
                         }
                         put(CalendarContract.Events.TITLE, title)
@@ -468,6 +474,19 @@ class CalendarRepositoryImpl
 
                 val uri = context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values)
                 return@withContext uri?.lastPathSegment?.toLongOrNull()
+            }
+
+        override suspend fun deleteEventsForCalendar(calendarId: Long): Int =
+            withContext(Dispatchers.IO) {
+                if (!hasWriteCalendarPermission()) {
+                    logcat { "Tentativa de remover eventos sem a permissão WRITE_CALENDAR." }
+                    return@withContext 0
+                }
+                context.contentResolver.delete(
+                    CalendarContract.Events.CONTENT_URI,
+                    "${CalendarContract.Events.CALENDAR_ID} = ?",
+                    arrayOf(calendarId.toString()),
+                )
             }
 
         override suspend fun rescheduleEvent(
@@ -597,6 +616,9 @@ class CalendarRepositoryImpl
         }
 
         private companion object {
+            private const val MILLIS_PER_SECOND = 1_000L
+            private const val MIN_RRULE_DURATION_SECONDS = 1_800L
+
             // Built from a list rather than a multi-line raw string: the previous trimMargin()
             // pattern embedded line breaks inside the alternation, so Google Meet, Teams and
             // Webex links never matched.
