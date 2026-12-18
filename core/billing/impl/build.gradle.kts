@@ -6,7 +6,11 @@ plugins {
 
 android {
     namespace = "digital.tonima.kairos.core.billing.impl"
-    compileSdk = rootProject.extra["COMPILE_SDK_VERSION"].toString().toInt()
+    compileSdk {
+        version = release(rootProject.extra["COMPILE_SDK_VERSION"].toString().toInt()) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         minSdk = rootProject.extra["MIN_SDK_VERSION"].toString().toInt()
