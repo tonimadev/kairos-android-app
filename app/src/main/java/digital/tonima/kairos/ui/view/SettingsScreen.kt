@@ -71,6 +71,7 @@ import digital.tonima.kairos.core.R
 import digital.tonima.kairos.core.model.AlarmOffset
 import digital.tonima.kairos.core.model.DeviceCalendar
 import digital.tonima.kairos.core.ui.theme.Dimensions
+import digital.tonima.kairos.ui.components.AdvancedAlarmSettingsSections
 import digital.tonima.kairos.ui.components.SettingsActions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -263,6 +264,13 @@ fun SettingsScreen(
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
+
+                HorizontalDivider(modifier = Modifier.padding(vertical = Dimensions.PaddingTiny))
+
+                AdvancedAlarmSettingsSections(
+                    settingsUiState = settingsUiState,
+                    settingsActions = settingsActions,
+                )
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = Dimensions.PaddingTiny))
 

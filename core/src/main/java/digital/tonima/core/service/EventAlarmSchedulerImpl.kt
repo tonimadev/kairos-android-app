@@ -11,15 +11,24 @@ import com.paulrybitskyi.hiltbinder.BindType
 import dagger.hilt.android.qualifiers.ApplicationContext
 import digital.tonima.core.receiver.AlarmReceiver
 import digital.tonima.core.receiver.AlarmReceiver.Companion.ACTION_ALARM_TRIGGERED
+import digital.tonima.core.receiver.AlarmReceiver.Companion.ACTION_CASCADE_PRE_ALERT
+import digital.tonima.core.receiver.AlarmReceiver.Companion.EXTRA_CHALLENGE_TYPE
 import digital.tonima.core.receiver.AlarmReceiver.Companion.EXTRA_EVENT_ID
 import digital.tonima.core.receiver.AlarmReceiver.Companion.EXTRA_EVENT_START_TIME
 import digital.tonima.core.receiver.AlarmReceiver.Companion.EXTRA_EVENT_TITLE
 import digital.tonima.core.receiver.AlarmReceiver.Companion.EXTRA_MEETING_URL
+import digital.tonima.core.receiver.AlarmReceiver.Companion.EXTRA_RULE_FORCE_RING
+import digital.tonima.core.receiver.AlarmReceiver.Companion.EXTRA_RULE_VIBRATE_ONLY
+import digital.tonima.core.receiver.AlarmReceiver.Companion.EXTRA_STAGE_MINUTES
 import digital.tonima.core.receiver.AlarmReceiver.Companion.EXTRA_UNIQUE_ID
 import digital.tonima.core.repository.AppPreferencesRepository
+import digital.tonima.core.repository.RawAppPreferences
 import digital.tonima.core.utils.WeekendDaysProvider
+import digital.tonima.kairos.core.model.AlarmChallengeType
 import digital.tonima.kairos.core.model.AlarmOffset
+import digital.tonima.kairos.core.model.AlarmRuleEvaluator
 import digital.tonima.kairos.core.model.Event
+import digital.tonima.kairos.core.model.isAlarmPausedAt
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.runBlocking
 import logcat.logcat
@@ -70,41 +79,39 @@ class EventAlarmSchedulerImpl
                 }
             }
 
-            val alarmTime =
-                triggerTime
-                    ?: if (event.isAllDay) {
-                        val allDayAlarmsEnabled = prefs?.allDayAlarmsEnabled ?: true
-
-                        if (!allDayAlarmsEnabled) {
-                            logcat {
-                                "Skipping alarm for all-day event (disabled in settings): ${event.title}"
-                            }
-                            cancel(event)
-                            return
-                        }
-
-                        val alarmHour = prefs?.allDayAlarmHour ?: 9
-
-                        val instant = Instant.ofEpochMilli(event.startTime)
-                        val localDate = instant.atZone(ZoneId.of("UTC")).toLocalDate()
-                        val alarmDateTime = localDate.atTime(LocalTime.of(alarmHour, 0))
-                        alarmDateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                    } else {
-                        val offsetMinutes = prefs?.alarmOffsetMinutes ?: 0L
-                        val offset = AlarmOffset.fromMinutes(offsetMinutes)
-                        event.startTime - java.util.concurrent.TimeUnit.MINUTES.toMillis(offset.minutes)
-                    }
-
-            logcat {
-                "Scheduling alarm for event: ${event.title} at $alarmTime " +
-                    "(original: ${event.startTime}, isAllDay: ${event.isAllDay}) " +
-                    "with ID: ${event.uniqueIntentId}"
+            val ruleResult = AlarmRuleEvaluator.evaluate(event, prefs?.alarmRules.orEmpty())
+            if (ruleResult.skipAlarm) {
+                logcat { "Skipping alarm for event '${event.title}' due to smart alarm rule." }
+                cancel(event)
+                return
             }
 
-            if (alarmTime <= clock.millis()) {
-                logcat {
-                    "Skipping alarm for event '${event.title}': alarm time ($alarmTime) is in the past."
+            val effectiveOffsetMinutes =
+                if (!event.isAllDay && triggerTime == null && ruleResult.overrideOffsetMinutes != null) {
+                    ruleResult.overrideOffsetMinutes ?: 0L
+                } else {
+                    prefs?.alarmOffsetMinutes ?: 0L
                 }
+
+            val alarmTime =
+                computeAlarmTime(
+                    event = event,
+                    triggerTime = triggerTime,
+                    prefs = prefs,
+                    effectiveOffsetMinutes = effectiveOffsetMinutes,
+                    hasRuleOverride = ruleResult.overrideOffsetMinutes != null,
+                )
+            val skipReason =
+                when {
+                    alarmTime == null -> null
+                    isAlarmPausedAt(prefs?.pauseUntilEpochMillis, alarmTime) ->
+                        "Skipping alarm for '${event.title}': paused until ${prefs?.pauseUntilEpochMillis}."
+                    alarmTime <= clock.millis() ->
+                        "Skipping alarm for '${event.title}': alarm time ($alarmTime) is in the past."
+                    else -> null
+                }
+            if (alarmTime == null || skipReason != null) {
+                skipReason?.let { logcat { it } }
                 cancel(event)
                 return
             }
@@ -115,6 +122,9 @@ class EventAlarmSchedulerImpl
                 } else {
                     true
                 }
+
+            val effectiveChallenge =
+                ruleResult.requiredChallenge ?: prefs?.alarmChallengeType ?: AlarmChallengeType.NONE
 
             val intent =
                 Intent(context, AlarmReceiver::class.java).apply {
@@ -128,6 +138,9 @@ class EventAlarmSchedulerImpl
                     putExtra(EXTRA_MEETING_URL, event.meetingUrl)
                     putExtra(AlarmReceiver.EXTRA_EVENT_LOCATION, event.location)
                     putExtra(AlarmReceiver.EXTRA_EVENT_END_TIME, event.endTime)
+                    putExtra(EXTRA_RULE_VIBRATE_ONLY, ruleResult.forceVibrateOnly)
+                    putExtra(EXTRA_RULE_FORCE_RING, ruleResult.forceRing)
+                    putExtra(EXTRA_CHALLENGE_TYPE, effectiveChallenge.name)
                 }
             val pendingIntent =
                 PendingIntent.getBroadcast(
@@ -167,12 +180,56 @@ class EventAlarmSchedulerImpl
                     }
                 }
                 rememberScheduled(event)
+                scheduleCascadePreAlerts(
+                    event = event,
+                    effectiveOffsetMinutes = effectiveOffsetMinutes,
+                    cascadeOffsets = prefs?.cascadeOffsetsMinutes.orEmpty(),
+                    pauseUntilEpochMillis = prefs?.pauseUntilEpochMillis,
+                )
             } catch (e: SecurityException) {
                 logcat {
                     "ERROR: Could not schedule alarm for event ${event.title}: ${e.message}"
                 }
             }
         }
+
+        private fun computeAlarmTime(
+            event: Event,
+            triggerTime: Long?,
+            prefs: RawAppPreferences?,
+            effectiveOffsetMinutes: Long,
+            hasRuleOverride: Boolean,
+        ): Long? =
+            when {
+                triggerTime != null -> triggerTime
+                event.isAllDay -> {
+                    val allDayAlarmsEnabled = prefs?.allDayAlarmsEnabled ?: true
+                    if (!allDayAlarmsEnabled) {
+                        logcat {
+                            "Skipping alarm for all-day event (disabled in settings): ${event.title}"
+                        }
+                        null
+                    } else {
+                        val alarmHour = prefs?.allDayAlarmHour ?: 9
+                        val localDate =
+                            Instant.ofEpochMilli(event.startTime).atZone(ZoneId.of("UTC")).toLocalDate()
+                        localDate
+                            .atTime(LocalTime.of(alarmHour, 0))
+                            .atZone(ZoneId.systemDefault())
+                            .toInstant()
+                            .toEpochMilli()
+                    }
+                }
+                else -> {
+                    val offsetMinutes =
+                        if (hasRuleOverride) {
+                            effectiveOffsetMinutes.coerceAtLeast(0L)
+                        } else {
+                            AlarmOffset.fromMinutes(effectiveOffsetMinutes).minutes
+                        }
+                    event.startTime - java.util.concurrent.TimeUnit.MINUTES.toMillis(offsetMinutes)
+                }
+            }
 
         override fun scheduleSnooze(
             eventTitle: String,
@@ -276,8 +333,97 @@ class EventAlarmSchedulerImpl
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
                 )
             alarmManager.cancel(snoozePendingIntent)
+            cancelCascadePreAlerts(event)
             forgetScheduled(event)
         }
+
+        private fun scheduleCascadePreAlerts(
+            event: Event,
+            effectiveOffsetMinutes: Long,
+            cascadeOffsets: List<Long>,
+            pauseUntilEpochMillis: Long?,
+        ) {
+            cancelCascadePreAlerts(event)
+            if (event.isAllDay || cascadeOffsets.isEmpty()) return
+
+            val scheduledStages = mutableSetOf<String>()
+            for (stageMinutes in cascadeOffsets) {
+                if (stageMinutes <= effectiveOffsetMinutes) continue
+                val preAlertTime =
+                    event.startTime - java.util.concurrent.TimeUnit.MINUTES.toMillis(stageMinutes)
+                if (preAlertTime <= clock.millis() || isAlarmPausedAt(pauseUntilEpochMillis, preAlertTime)) {
+                    continue
+                }
+                val preAlertIntent =
+                    Intent(context, AlarmReceiver::class.java).apply {
+                        action = ACTION_CASCADE_PRE_ALERT
+                        data = cascadeUri(event.uniqueIntentId, stageMinutes)
+                        putExtra(EXTRA_EVENT_TITLE, event.title)
+                        putExtra(EXTRA_UNIQUE_ID, event.uniqueIntentId)
+                        putExtra(EXTRA_STAGE_MINUTES, stageMinutes)
+                    }
+                val pendingIntent =
+                    PendingIntent.getBroadcast(
+                        context,
+                        cascadeRequestCode(event.uniqueIntentId, stageMinutes),
+                        preAlertIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    )
+                try {
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, preAlertTime, pendingIntent)
+                    scheduledStages.add(stageMinutes.toString())
+                } catch (e: SecurityException) {
+                    logcat { "Cannot schedule cascade pre-alert for ${event.title}: ${e.message}" }
+                }
+            }
+            if (scheduledStages.isNotEmpty()) {
+                synchronized(scheduledAlarms) {
+                    scheduledAlarms.edit()
+                        .putStringSet(cascadePrefKey(event), scheduledStages)
+                        .apply()
+                }
+            }
+        }
+
+        private fun cancelCascadePreAlerts(event: Event) {
+            val stages =
+                synchronized(scheduledAlarms) {
+                    val key = cascadePrefKey(event)
+                    val saved = scheduledAlarms.getStringSet(key, emptySet()).orEmpty()
+                    if (saved.isNotEmpty()) {
+                        scheduledAlarms.edit().remove(key).apply()
+                    }
+                    saved
+                }
+            for (stageStr in stages) {
+                val stageMinutes = stageStr.toLongOrNull() ?: continue
+                val preAlertIntent =
+                    Intent(context, AlarmReceiver::class.java).apply {
+                        action = ACTION_CASCADE_PRE_ALERT
+                        data = cascadeUri(event.uniqueIntentId, stageMinutes)
+                    }
+                val pendingIntent =
+                    PendingIntent.getBroadcast(
+                        context,
+                        cascadeRequestCode(event.uniqueIntentId, stageMinutes),
+                        preAlertIntent,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    )
+                alarmManager.cancel(pendingIntent)
+            }
+        }
+
+        private fun cascadePrefKey(event: Event) = "$KEY_CASCADE_PREFIX${alarmKey(event.id, event.startTime)}"
+
+        private fun cascadeUri(
+            uniqueId: Int,
+            stageMinutes: Long,
+        ) = "kairos://cascade/$uniqueId/$stageMinutes".toUri()
+
+        private fun cascadeRequestCode(
+            uniqueId: Int,
+            stageMinutes: Long,
+        ) = uniqueId * 31 + stageMinutes.toInt()
 
         override fun cancelAlarmsNotIn(currentEvents: Collection<Event>) {
             val now = clock.millis()
@@ -329,5 +475,6 @@ class EventAlarmSchedulerImpl
         private companion object {
             const val SCHEDULED_ALARMS_PREFS = "scheduled_event_alarms"
             const val KEY_SCHEDULED = "scheduled"
+            const val KEY_CASCADE_PREFIX = "cascade_"
         }
     }

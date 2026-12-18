@@ -9,6 +9,7 @@ sealed class AlarmIntent {
         val meetingUrl: String?,
         val eventLocation: String?,
         val eventEndTime: Long = -1L,
+        val challengeTypeName: String? = null,
     ) : AlarmIntent()
 
     data object Snooze : AlarmIntent()
@@ -18,4 +19,14 @@ sealed class AlarmIntent {
     data object JoinMeeting : AlarmIntent()
 
     data object OpenMap : AlarmIntent()
+
+    data class UpdateMathInput(val value: String) : AlarmIntent()
+
+    data object SubmitMathAnswer : AlarmIntent()
+
+    data object ShakeDetected : AlarmIntent()
+
+    data class UpdateCodeInput(val value: String) : AlarmIntent()
+
+    data class SubmitTagOrCode(val code: String) : AlarmIntent()
 }

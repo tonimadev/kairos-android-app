@@ -11,6 +11,12 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.paulrybitskyi.hiltbinder.BindType
 import dagger.hilt.android.qualifiers.ApplicationContext
+import digital.tonima.kairos.core.model.AlarmChallengeType
+import digital.tonima.kairos.core.model.AlarmRule
+import digital.tonima.kairos.core.model.AlarmRuleCodec
+import digital.tonima.kairos.core.model.ChallengeDifficulty
+import digital.tonima.kairos.core.model.IcsSubscription
+import digital.tonima.kairos.core.model.IcsSubscriptionCodec
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -64,6 +70,13 @@ class AppPreferencesRepositoryImpl
             val NOTIFICATION_DEDUP_ENABLED = booleanPreferencesKey("notification_dedup_enabled")
             val FOCUS_DIGEST_ENABLED = booleanPreferencesKey("focus_digest_enabled")
             val EVENT_SUGGESTIONS_ENABLED = booleanPreferencesKey("event_suggestions_enabled")
+            val ICS_SUBSCRIPTIONS = stringPreferencesKey("ics_subscriptions")
+            val ALARM_RULES = stringPreferencesKey("alarm_rules")
+            val CASCADE_OFFSETS_MINUTES = stringPreferencesKey("cascade_offsets_minutes")
+            val PAUSE_UNTIL_EPOCH_MILLIS = longPreferencesKey("pause_until_epoch_millis")
+            val ALARM_CHALLENGE_TYPE = stringPreferencesKey("alarm_challenge_type")
+            val CHALLENGE_DIFFICULTY = stringPreferencesKey("challenge_difficulty")
+            val CHALLENGE_TARGET_CODE = stringPreferencesKey("challenge_target_code")
         }
 
         private val safeData: Flow<Preferences> =
@@ -112,6 +125,17 @@ class AppPreferencesRepositoryImpl
                         isEventSuggestionsEnabled =
                             preferences[PreferencesKeys.EVENT_SUGGESTIONS_ENABLED] ?: false,
                         customRingtoneUri = preferences[PreferencesKeys.CUSTOM_RINGTONE_URI],
+                        icsSubscriptions =
+                            IcsSubscriptionCodec.decodeList(preferences[PreferencesKeys.ICS_SUBSCRIPTIONS]),
+                        alarmRules = AlarmRuleCodec.decodeList(preferences[PreferencesKeys.ALARM_RULES]),
+                        cascadeOffsetsMinutes =
+                            AlarmRuleCodec.decodeLongList(preferences[PreferencesKeys.CASCADE_OFFSETS_MINUTES]),
+                        pauseUntilEpochMillis = preferences[PreferencesKeys.PAUSE_UNTIL_EPOCH_MILLIS],
+                        alarmChallengeType =
+                            AlarmChallengeType.fromNameOrNone(preferences[PreferencesKeys.ALARM_CHALLENGE_TYPE]),
+                        challengeDifficulty =
+                            ChallengeDifficulty.fromNameOrEasy(preferences[PreferencesKeys.CHALLENGE_DIFFICULTY]),
+                        challengeTargetCode = preferences[PreferencesKeys.CHALLENGE_TARGET_CODE],
                     )
                 }.distinctUntilChanged()
 
@@ -576,6 +600,92 @@ class AppPreferencesRepositoryImpl
                     preferences.remove(PreferencesKeys.CUSTOM_RINGTONE_URI)
                 } else {
                     preferences[PreferencesKeys.CUSTOM_RINGTONE_URI] = uri
+                }
+            }
+        }
+
+        override fun getIcsSubscriptions(): Flow<List<IcsSubscription>> =
+            safeData.map { preferences ->
+                IcsSubscriptionCodec.decodeList(preferences[PreferencesKeys.ICS_SUBSCRIPTIONS])
+            }
+
+        override suspend fun setIcsSubscriptions(subscriptions: List<IcsSubscription>) {
+            context.dataStore.edit { preferences ->
+                preferences[PreferencesKeys.ICS_SUBSCRIPTIONS] = IcsSubscriptionCodec.encodeList(subscriptions)
+            }
+        }
+
+        override fun getAlarmRules(): Flow<List<AlarmRule>> =
+            safeData.map { preferences ->
+                AlarmRuleCodec.decodeList(preferences[PreferencesKeys.ALARM_RULES])
+            }
+
+        override suspend fun setAlarmRules(rules: List<AlarmRule>) {
+            context.dataStore.edit { preferences ->
+                preferences[PreferencesKeys.ALARM_RULES] = AlarmRuleCodec.encodeList(rules)
+            }
+        }
+
+        override fun getCascadeOffsetsMinutes(): Flow<List<Long>> =
+            safeData.map { preferences ->
+                AlarmRuleCodec.decodeLongList(preferences[PreferencesKeys.CASCADE_OFFSETS_MINUTES])
+            }
+
+        override suspend fun setCascadeOffsetsMinutes(offsets: List<Long>) {
+            context.dataStore.edit { preferences ->
+                preferences[PreferencesKeys.CASCADE_OFFSETS_MINUTES] =
+                    AlarmRuleCodec.encodeLongList(offsets.distinct().sortedDescending())
+            }
+        }
+
+        override fun getPauseUntilEpochMillis(): Flow<Long?> =
+            safeData.map { preferences ->
+                preferences[PreferencesKeys.PAUSE_UNTIL_EPOCH_MILLIS]
+            }
+
+        override suspend fun setPauseUntilEpochMillis(epochMillis: Long?) {
+            context.dataStore.edit { preferences ->
+                if (epochMillis == null) {
+                    preferences.remove(PreferencesKeys.PAUSE_UNTIL_EPOCH_MILLIS)
+                } else {
+                    preferences[PreferencesKeys.PAUSE_UNTIL_EPOCH_MILLIS] = epochMillis
+                }
+            }
+        }
+
+        override fun getAlarmChallengeType(): Flow<AlarmChallengeType> =
+            safeData.map { preferences ->
+                AlarmChallengeType.fromNameOrNone(preferences[PreferencesKeys.ALARM_CHALLENGE_TYPE])
+            }
+
+        override suspend fun setAlarmChallengeType(type: AlarmChallengeType) {
+            context.dataStore.edit { preferences ->
+                preferences[PreferencesKeys.ALARM_CHALLENGE_TYPE] = type.name
+            }
+        }
+
+        override fun getChallengeDifficulty(): Flow<ChallengeDifficulty> =
+            safeData.map { preferences ->
+                ChallengeDifficulty.fromNameOrEasy(preferences[PreferencesKeys.CHALLENGE_DIFFICULTY])
+            }
+
+        override suspend fun setChallengeDifficulty(difficulty: ChallengeDifficulty) {
+            context.dataStore.edit { preferences ->
+                preferences[PreferencesKeys.CHALLENGE_DIFFICULTY] = difficulty.name
+            }
+        }
+
+        override fun getChallengeTargetCode(): Flow<String?> =
+            safeData.map { preferences ->
+                preferences[PreferencesKeys.CHALLENGE_TARGET_CODE]
+            }
+
+        override suspend fun setChallengeTargetCode(code: String?) {
+            context.dataStore.edit { preferences ->
+                if (code.isNullOrBlank()) {
+                    preferences.remove(PreferencesKeys.CHALLENGE_TARGET_CODE)
+                } else {
+                    preferences[PreferencesKeys.CHALLENGE_TARGET_CODE] = code.trim()
                 }
             }
         }

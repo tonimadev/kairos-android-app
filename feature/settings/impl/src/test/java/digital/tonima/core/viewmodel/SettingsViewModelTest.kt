@@ -10,7 +10,11 @@ import digital.tonima.core.data.usecases.PermissionState
 import digital.tonima.core.data.usecases.UpdateAppPreferenceUseCase
 import digital.tonima.core.repository.AudioWarningState
 import digital.tonima.feature.settings.bridge.SettingsNavKey
+import digital.tonima.kairos.core.model.AlarmChallengeType
 import digital.tonima.kairos.core.model.AlarmOffset
+import digital.tonima.kairos.core.model.AlarmRule
+import digital.tonima.kairos.core.model.AlarmRuleAction
+import digital.tonima.kairos.core.model.ChallengeDifficulty
 import digital.tonima.kairos.core.navigation.AppNavigator
 import io.mockk.Runs
 import io.mockk.coEvery
@@ -359,5 +363,41 @@ class SettingsViewModelTest {
 
             assertTrue(viewModel.uiState.value.hasExactAlarmPermission)
             assertTrue(viewModel.uiState.value.hasFullScreenIntentPermission)
+        }
+
+    @Test
+    fun `vacation pause, cascade offsets, rules CRUD, and challenge preferences update repository`() =
+        runTest {
+            val rule =
+                AlarmRule(
+                    id = "r1",
+                    name = "Skip standup",
+                    titleContains = "standup",
+                    action = AlarmRuleAction.SKIP_ALARM,
+                )
+            viewModel.handleIntent(SettingsIntent.UpdatePauseUntil(9_999_999L))
+            viewModel.handleIntent(SettingsIntent.UpdateCascadeOffsets(listOf(60L, 15L)))
+            viewModel.handleIntent(SettingsIntent.AddAlarmRule(rule))
+            viewModel.handleIntent(SettingsIntent.UpdateAlarmChallengeType(AlarmChallengeType.MATH))
+            viewModel.handleIntent(SettingsIntent.UpdateChallengeDifficulty(ChallengeDifficulty.HARD))
+            viewModel.handleIntent(SettingsIntent.UpdateChallengeTargetCode("NFC-123"))
+            advanceUntilIdle()
+
+            coVerify { mockUpdateAppPreferenceUseCase.setPauseUntilEpochMillis(9_999_999L) }
+            coVerify { mockUpdateAppPreferenceUseCase.setCascadeOffsetsMinutes(listOf(60L, 15L)) }
+            coVerify { mockUpdateAppPreferenceUseCase.setAlarmRules(listOf(rule)) }
+            coVerify { mockUpdateAppPreferenceUseCase.setAlarmChallengeType(AlarmChallengeType.MATH) }
+            coVerify { mockUpdateAppPreferenceUseCase.setChallengeDifficulty(ChallengeDifficulty.HARD) }
+            coVerify { mockUpdateAppPreferenceUseCase.setChallengeTargetCode("NFC-123") }
+
+            appPreferencesFlow.value = defaultAppPreferences().copy(alarmRules = listOf(rule))
+            advanceUntilIdle()
+            viewModel.handleIntent(SettingsIntent.ToggleAlarmRule("r1", false))
+            advanceUntilIdle()
+            coVerify { mockUpdateAppPreferenceUseCase.setAlarmRules(listOf(rule.copy(enabled = false))) }
+
+            viewModel.handleIntent(SettingsIntent.DeleteAlarmRule("r1"))
+            advanceUntilIdle()
+            coVerify { mockUpdateAppPreferenceUseCase.setAlarmRules(emptyList()) }
         }
 }

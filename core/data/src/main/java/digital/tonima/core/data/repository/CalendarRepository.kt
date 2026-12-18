@@ -24,7 +24,11 @@ interface CalendarRepository {
         startTime: Long,
         endTime: Long,
         isAllDay: Boolean = false,
+        rrule: String? = null,
     ): Long?
+
+    /** Deletes all events in the given local calendar and returns the number of deleted rows. */
+    suspend fun deleteEventsForCalendar(calendarId: Long): Int
 
     /** Moves a single (non-recurring) event. Returns false when nothing was updated. */
     suspend fun rescheduleEvent(

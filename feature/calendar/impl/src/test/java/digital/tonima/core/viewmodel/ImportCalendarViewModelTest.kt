@@ -2,15 +2,21 @@ package digital.tonima.core.viewmodel
 
 import android.content.ContentResolver
 import android.content.Context
+import digital.tonima.core.data.usecases.AppPreferences
+import digital.tonima.core.data.usecases.ObserveAppPreferencesUseCase
+import digital.tonima.core.data.usecases.SyncIcsSubscriptionUseCase
+import digital.tonima.core.data.usecases.UpdateAppPreferenceUseCase
 import digital.tonima.core.usecases.ImportIcsException
 import digital.tonima.core.usecases.ImportIcsUseCase
 import digital.tonima.kairos.core.R
+import digital.tonima.kairos.core.model.IcsSubscription
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -40,6 +46,10 @@ class ImportCalendarViewModelTest {
 
     private val context: Context = RuntimeEnvironment.getApplication()
     private val importIcs: ImportIcsUseCase = mockk()
+    private val observeAppPreferences: ObserveAppPreferencesUseCase = mockk()
+    private val updateAppPreference: UpdateAppPreferenceUseCase = mockk(relaxed = true)
+    private val syncIcsSubscription: SyncIcsSubscriptionUseCase = mockk(relaxed = true)
+    private val prefsFlow = MutableStateFlow(mockk<AppPreferences>(relaxed = true))
     private lateinit var icsFile: File
 
     @Before
@@ -47,6 +57,9 @@ class ImportCalendarViewModelTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         icsFile = tempFolder.newFile("holidays.ics").apply { writeText(ICS) }
         coEvery { importIcs(any(), any(), any(), any()) } returns Result.success(Unit)
+        every { observeAppPreferences() } returns prefsFlow
+        every { syncIcsSubscription.normalizeUrl(any()) } answers { firstArg() }
+        coEvery { syncIcsSubscription(any()) } answers { Result.success(firstArg()) }
     }
 
     @After
@@ -207,7 +220,14 @@ class ImportCalendarViewModelTest {
     fun `a file that cannot be opened is reported as unreadable`() {
         val resolver = mockk<ContentResolver> { every { openInputStream(any()) } returns null }
         val emptyProviderContext = mockk<Context> { every { contentResolver } returns resolver }
-        val viewModel = ImportCalendarViewModel(importIcs, emptyProviderContext)
+        val viewModel =
+            ImportCalendarViewModel(
+                importIcsUseCase = importIcs,
+                observeAppPreferencesUseCase = observeAppPreferences,
+                updateAppPreferenceUseCase = updateAppPreference,
+                syncIcsSubscriptionUseCase = syncIcsSubscription,
+                context = emptyProviderContext,
+            )
         viewModel.handleIntent(ImportCalendarIntent.UpdateName("Feriados"))
         viewModel.handleIntent(ImportCalendarIntent.FileSelected("content://digital.tonima.missing/holidays.ics"))
 
@@ -232,9 +252,40 @@ class ImportCalendarViewModelTest {
         assertFalse(viewModel.uiState.value.isSuccess)
     }
 
+    @Test
+    fun `SubscribeUrl normalizes URL and invokes SyncIcsSubscriptionUseCase`() {
+        val viewModel = viewModel()
+        viewModel.handleIntent(ImportCalendarIntent.UpdateName("Feriados"))
+        viewModel.handleIntent(ImportCalendarIntent.UpdateUrl("webcal://example.com/cal.ics"))
+        viewModel.handleIntent(ImportCalendarIntent.UpdateSyncInterval(12))
+
+        viewModel.handleIntent(ImportCalendarIntent.SubscribeUrl)
+
+        assertTrue(viewModel.uiState.value.isSuccess)
+        coVerify { syncIcsSubscription(match { it.calendarName == "Feriados" && it.syncIntervalHours == 12 }) }
+    }
+
+    @Test
+    fun `RemoveSubscription removes matching id from preferences`() {
+        val sub = IcsSubscription(id = "sub-1", url = "https://example.com/a.ics", calendarName = "A")
+        every { prefsFlow.value.icsSubscriptions } returns listOf(sub)
+        val viewModel = viewModel()
+
+        viewModel.handleIntent(ImportCalendarIntent.RemoveSubscription("sub-1"))
+
+        coVerify { updateAppPreference.setIcsSubscriptions(emptyList()) }
+    }
+
     // endregion
 
-    private fun viewModel() = ImportCalendarViewModel(importIcs, context)
+    private fun viewModel() =
+        ImportCalendarViewModel(
+            importIcsUseCase = importIcs,
+            observeAppPreferencesUseCase = observeAppPreferences,
+            updateAppPreferenceUseCase = updateAppPreference,
+            syncIcsSubscriptionUseCase = syncIcsSubscription,
+            context = context,
+        )
 
     private fun message(resId: Int) = UiText.StringResource(resId)
 

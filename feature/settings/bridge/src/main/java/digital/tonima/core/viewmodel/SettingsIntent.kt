@@ -1,6 +1,9 @@
 package digital.tonima.core.viewmodel
 
+import digital.tonima.kairos.core.model.AlarmChallengeType
 import digital.tonima.kairos.core.model.AlarmOffset
+import digital.tonima.kairos.core.model.AlarmRule
+import digital.tonima.kairos.core.model.ChallengeDifficulty
 import digital.tonima.kairos.core.navigation.BaseIntent
 
 sealed class SettingsIntent : BaseIntent {
@@ -55,4 +58,20 @@ sealed class SettingsIntent : BaseIntent {
     object CloseSettings : SettingsIntent()
 
     data class UpdateCustomRingtoneUri(val uri: String?) : SettingsIntent()
+
+    data class UpdateCascadeOffsets(val offsets: List<Long>) : SettingsIntent()
+
+    data class UpdatePauseUntil(val epochMillis: Long?) : SettingsIntent()
+
+    data class AddAlarmRule(val rule: AlarmRule) : SettingsIntent()
+
+    data class ToggleAlarmRule(val ruleId: String, val enabled: Boolean) : SettingsIntent()
+
+    data class DeleteAlarmRule(val ruleId: String) : SettingsIntent()
+
+    data class UpdateAlarmChallengeType(val type: AlarmChallengeType) : SettingsIntent()
+
+    data class UpdateChallengeDifficulty(val difficulty: ChallengeDifficulty) : SettingsIntent()
+
+    data class UpdateChallengeTargetCode(val code: String?) : SettingsIntent()
 }

@@ -1,6 +1,10 @@
 package digital.tonima.core.data.usecases
 
 import digital.tonima.core.repository.AppPreferencesRepository
+import digital.tonima.kairos.core.model.AlarmChallengeType
+import digital.tonima.kairos.core.model.AlarmRule
+import digital.tonima.kairos.core.model.ChallengeDifficulty
+import digital.tonima.kairos.core.model.IcsSubscription
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -68,4 +72,20 @@ class UpdateAppPreferenceUseCase
         suspend fun setEventSuggestionsEnabled(enabled: Boolean) = repository.setEventSuggestionsEnabled(enabled)
 
         suspend fun setCustomRingtoneUri(uri: String?) = repository.setCustomRingtoneUri(uri)
+
+        suspend fun setIcsSubscriptions(subscriptions: List<IcsSubscription>) =
+            repository.setIcsSubscriptions(subscriptions)
+
+        suspend fun setAlarmRules(rules: List<AlarmRule>) = repository.setAlarmRules(rules)
+
+        suspend fun setCascadeOffsetsMinutes(offsets: List<Long>) = repository.setCascadeOffsetsMinutes(offsets)
+
+        suspend fun setPauseUntilEpochMillis(epochMillis: Long?) = repository.setPauseUntilEpochMillis(epochMillis)
+
+        suspend fun setAlarmChallengeType(type: AlarmChallengeType) = repository.setAlarmChallengeType(type)
+
+        suspend fun setChallengeDifficulty(difficulty: ChallengeDifficulty) =
+            repository.setChallengeDifficulty(difficulty)
+
+        suspend fun setChallengeTargetCode(code: String?) = repository.setChallengeTargetCode(code)
     }

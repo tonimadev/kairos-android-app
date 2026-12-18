@@ -21,6 +21,7 @@ import digital.tonima.core.repository.AppPreferencesRepository
 import digital.tonima.core.service.AlarmSoundAndVibrateService
 import digital.tonima.core.service.EventAlarmScheduler
 import digital.tonima.kairos.core.R
+import digital.tonima.kairos.core.model.isAlarmPausedAt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,7 +52,13 @@ class AlarmReceiver : BroadcastReceiver() {
         const val ACTION_JOIN_MEETING = "digital.tonima.core.ACTION_JOIN_MEETING"
         const val ACTION_OPEN_MAP = "digital.tonima.core.ACTION_OPEN_MAP"
         const val ACTION_FOCUS_END = "digital.tonima.core.ACTION_FOCUS_END"
+        const val ACTION_CASCADE_PRE_ALERT = "digital.tonima.core.ACTION_CASCADE_PRE_ALERT"
+        const val EXTRA_STAGE_MINUTES = "EXTRA_STAGE_MINUTES"
+        const val EXTRA_RULE_VIBRATE_ONLY = "EXTRA_RULE_VIBRATE_ONLY"
+        const val EXTRA_RULE_FORCE_RING = "EXTRA_RULE_FORCE_RING"
+        const val EXTRA_CHALLENGE_TYPE = "EXTRA_CHALLENGE_TYPE"
         const val EXTRA_SOURCE = "EXTRA_SOURCE"
+        private const val PRE_ALERT_CHANNEL_ID = "cascade_pre_alert_channel"
         private const val FOCUS_DND_PREFS = "kairos_focus_dnd"
         private const val KEY_PREVIOUS_FILTER = "previous_filter"
         private const val KEY_ACTIVE_FOCUS_END = "active_focus_end"
@@ -86,6 +93,7 @@ class AlarmReceiver : BroadcastReceiver() {
             ACTION_JOIN_MEETING -> handleJoinMeeting(context, intent)
             ACTION_OPEN_MAP -> handleOpenMap(context, intent)
             ACTION_FOCUS_END -> handleFocusEnd(context)
+            ACTION_CASCADE_PRE_ALERT -> handleCascadePreAlert(context, intent)
             ACTION_ALARM_TRIGGERED -> handleAlarmTriggered(context, intent)
             else -> return
         }
@@ -171,6 +179,9 @@ class AlarmReceiver : BroadcastReceiver() {
         val meetingUrl = intent.getStringExtra(EXTRA_MEETING_URL)
         val eventLocation = intent.getStringExtra(EXTRA_EVENT_LOCATION)
         val endTime = intent.getLongExtra(EXTRA_EVENT_END_TIME, -1L)
+        val ruleVibrateOnly = intent.getBooleanExtra(EXTRA_RULE_VIBRATE_ONLY, false)
+        val ruleForceRing = intent.getBooleanExtra(EXTRA_RULE_FORCE_RING, false)
+        val challengeType = intent.getStringExtra(EXTRA_CHALLENGE_TYPE)
         val source = intent.getStringExtra(EXTRA_SOURCE) ?: Analytics.SOURCE_NOTIFICATION
 
         if (source == Analytics.SOURCE_NOTIFICATION) {
@@ -251,6 +262,9 @@ class AlarmReceiver : BroadcastReceiver() {
         val meetingUrl = intent.getStringExtra(EXTRA_MEETING_URL)
         val eventLocation = intent.getStringExtra(EXTRA_EVENT_LOCATION)
         val endTime = intent.getLongExtra(EXTRA_EVENT_END_TIME, -1L)
+        val ruleVibrateOnly = intent.getBooleanExtra(EXTRA_RULE_VIBRATE_ONLY, false)
+        val ruleForceRing = intent.getBooleanExtra(EXTRA_RULE_FORCE_RING, false)
+        val challengeType = intent.getStringExtra(EXTRA_CHALLENGE_TYPE)
 
         analytics.logEvent(
             Analytics.EVENT_ALARM_FIRED,
@@ -271,6 +285,15 @@ class AlarmReceiver : BroadcastReceiver() {
                     }
                 if (!isGloballyEnabled) {
                     logcat { "Alarm fired for '$eventTitle' but alarms are globally disabled; ignoring." }
+                    return@launch
+                }
+
+                val pauseUntil =
+                    crashReporter.runOrReport("AlarmReceiver: failed to read pause mode", fallback = null) {
+                        appStatusRepository.getPauseUntilEpochMillis().first()
+                    }
+                if (isAlarmPausedAt(pauseUntil, System.currentTimeMillis())) {
+                    logcat { "Alarm fired for '$eventTitle' during vacation pause; ignoring." }
                     return@launch
                 }
 
@@ -334,7 +357,19 @@ class AlarmReceiver : BroadcastReceiver() {
                 }
 
                 // ── Normal alarm flow ───────────────────────────────────────────────
-                startNormalAlarm(context, eventTitle, uniqueId, eventId, startTime, meetingUrl, eventLocation, endTime)
+                startNormalAlarm(
+                    context = context,
+                    eventTitle = eventTitle,
+                    uniqueId = uniqueId,
+                    eventId = eventId,
+                    startTime = startTime,
+                    meetingUrl = meetingUrl,
+                    eventLocation = eventLocation,
+                    endTime = endTime,
+                    ruleVibrateOnly = ruleVibrateOnly,
+                    ruleForceRing = ruleForceRing,
+                    challengeType = challengeType,
+                )
             } finally {
                 pendingResult.finish()
             }
@@ -401,6 +436,64 @@ class AlarmReceiver : BroadcastReceiver() {
         }
     }
 
+    private fun handleCascadePreAlert(
+        context: Context,
+        intent: Intent,
+    ) {
+        val eventTitle =
+            intent.getStringExtra(EXTRA_EVENT_TITLE) ?: context.getString(R.string.upcoming_event)
+        val uniqueId = intent.getIntExtra(EXTRA_UNIQUE_ID, System.currentTimeMillis().toInt())
+        val stageMinutes = intent.getLongExtra(EXTRA_STAGE_MINUTES, 0L)
+        val pendingResult = goAsync()
+        receiverScope.launch {
+            try {
+                val isGloballyEnabled =
+                    crashReporter.runOrReport("AlarmReceiver: pre-alert global switch", fallback = true) {
+                        appStatusRepository.isGlobalAlarmEnabled().first()
+                    }
+                val pauseUntil =
+                    crashReporter.runOrReport("AlarmReceiver: pre-alert pause", fallback = null) {
+                        appStatusRepository.getPauseUntilEpochMillis().first()
+                    }
+                if (!isGloballyEnabled || isAlarmPausedAt(pauseUntil, System.currentTimeMillis())) {
+                    return@launch
+                }
+                val nm =
+                    context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+                val channel =
+                    android.app.NotificationChannel(
+                        PRE_ALERT_CHANNEL_ID,
+                        context.getString(R.string.cascade_pre_alert_channel),
+                        android.app.NotificationManager.IMPORTANCE_HIGH,
+                    )
+                nm.createNotificationChannel(channel)
+                val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
+                val contentIntent =
+                    launchIntent?.let {
+                        android.app.PendingIntent.getActivity(
+                            context,
+                            uniqueId,
+                            it,
+                            android.app.PendingIntent.FLAG_UPDATE_CURRENT or
+                                android.app.PendingIntent.FLAG_IMMUTABLE,
+                        )
+                    }
+                val notification =
+                    androidx.core.app.NotificationCompat.Builder(context, PRE_ALERT_CHANNEL_ID)
+                        .setSmallIcon(R.drawable.ic_k_monochrome)
+                        .setContentTitle(context.getString(R.string.cascade_pre_alert_title, stageMinutes.toInt()))
+                        .setContentText(eventTitle)
+                        .setAutoCancel(true)
+                        .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+                        .apply { if (contentIntent != null) setContentIntent(contentIntent) }
+                        .build()
+                nm.notify((uniqueId xor stageMinutes.toInt()), notification)
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+
     private fun startNormalAlarm(
         context: Context,
         eventTitle: String,
@@ -410,6 +503,9 @@ class AlarmReceiver : BroadcastReceiver() {
         meetingUrl: String?,
         eventLocation: String?,
         endTime: Long,
+        ruleVibrateOnly: Boolean = false,
+        ruleForceRing: Boolean = false,
+        challengeType: String? = null,
     ) {
         val isWatch = context.packageManager.hasSystemFeature("android.hardware.type.watch")
 
@@ -426,6 +522,7 @@ class AlarmReceiver : BroadcastReceiver() {
                         putExtra(EXTRA_MEETING_URL, meetingUrl)
                         putExtra(EXTRA_EVENT_LOCATION, eventLocation)
                         putExtra(EXTRA_EVENT_END_TIME, endTime)
+                        putExtra(EXTRA_CHALLENGE_TYPE, challengeType)
                     }
                 context.startActivity(activityIntent)
                 return
@@ -435,14 +532,17 @@ class AlarmReceiver : BroadcastReceiver() {
         }
 
         AlarmSoundAndVibrateService.startAlarm(
-            context,
-            eventTitle,
-            uniqueId,
-            eventId,
-            startTime,
-            meetingUrl,
-            eventLocation,
-            endTime,
+            context = context,
+            eventTitle = eventTitle,
+            uniqueId = uniqueId,
+            eventId = eventId,
+            startTime = startTime,
+            meetingUrl = meetingUrl,
+            eventLocation = eventLocation,
+            eventEndTime = endTime,
+            ruleVibrateOnly = ruleVibrateOnly,
+            ruleForceRing = ruleForceRing,
+            challengeType = challengeType,
         )
     }
 }

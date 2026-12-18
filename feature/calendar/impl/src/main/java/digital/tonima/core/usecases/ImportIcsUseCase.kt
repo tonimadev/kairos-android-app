@@ -32,24 +32,26 @@ class ImportIcsUseCase
         ): Result<Unit> =
             withContext(Dispatchers.IO) {
                 try {
-                    val events = IcsParser.parseIcs(content)
-                    if (events.isEmpty()) return@withContext Result.failure(ImportIcsException.NoEvents())
+                    val parsedEvents = IcsParser.parseIcsWithMetadata(content)
+                    if (parsedEvents.isEmpty()) return@withContext Result.failure(ImportIcsException.NoEvents())
 
                     val calendarId =
                         calendarRepository.createLocalCalendar(calendarName, color)
                             ?: return@withContext Result.failure(ImportIcsException.CalendarCreationFailed())
 
                     val disabledSeriesToAdd = mutableSetOf<String>()
-                    for (event in events) {
+                    for (parsed in parsedEvents) {
+                        val event = parsed.event
                         val insertedId =
                             calendarRepository.insertEvent(
                                 calendarId = calendarId,
                                 title = event.title,
-                                description = null,
+                                description = parsed.description,
                                 location = event.location,
                                 startTime = event.startTime,
                                 endTime = event.endTime,
                                 isAllDay = event.isAllDay,
+                                rrule = parsed.rrule,
                             )
 
                         if (insertedId != null && !alarmsEnabled) {

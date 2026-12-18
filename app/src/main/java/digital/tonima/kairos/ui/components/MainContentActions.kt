@@ -1,7 +1,10 @@
 package digital.tonima.kairos.ui.components
 
 import digital.tonima.core.viewmodel.uimodel.EventUiModel
+import digital.tonima.kairos.core.model.AlarmChallengeType
 import digital.tonima.kairos.core.model.AlarmOffset
+import digital.tonima.kairos.core.model.AlarmRule
+import digital.tonima.kairos.core.model.ChallengeDifficulty
 import digital.tonima.kairos.core.model.InsightsPeriod
 
 data class EventActions(
@@ -53,6 +56,14 @@ data class SettingsActions(
     val onCheckPermissions: () -> Unit = {},
     val onSkipExactAlarmPermission: () -> Unit = {},
     val onSkipFullScreenIntentPermission: () -> Unit = {},
+    val onCascadeOffsetsChanged: (List<Long>) -> Unit = {},
+    val onPauseUntilChanged: (Long?) -> Unit = {},
+    val onAddAlarmRule: (AlarmRule) -> Unit = {},
+    val onToggleAlarmRule: (String, Boolean) -> Unit = { _, _ -> },
+    val onDeleteAlarmRule: (String) -> Unit = {},
+    val onChallengeTypeChanged: (AlarmChallengeType) -> Unit = {},
+    val onChallengeDifficultyChanged: (ChallengeDifficulty) -> Unit = {},
+    val onChallengeTargetCodeChanged: (String?) -> Unit = {},
 )
 
 data class AiActions(

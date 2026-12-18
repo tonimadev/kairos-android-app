@@ -1,6 +1,10 @@
 package digital.tonima.core.data.usecases
 
 import digital.tonima.core.repository.AppPreferencesRepository
+import digital.tonima.kairos.core.model.AlarmChallengeType
+import digital.tonima.kairos.core.model.AlarmRule
+import digital.tonima.kairos.core.model.ChallengeDifficulty
+import digital.tonima.kairos.core.model.IcsSubscription
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -34,6 +38,13 @@ data class AppPreferences(
     val isFocusDigestEnabled: Boolean = false,
     val isEventSuggestionsEnabled: Boolean = false,
     val customRingtoneUri: String? = null,
+    val icsSubscriptions: List<IcsSubscription> = emptyList(),
+    val alarmRules: List<AlarmRule> = emptyList(),
+    val cascadeOffsetsMinutes: List<Long> = emptyList(),
+    val pauseUntilEpochMillis: Long? = null,
+    val alarmChallengeType: AlarmChallengeType = AlarmChallengeType.NONE,
+    val challengeDifficulty: ChallengeDifficulty = ChallengeDifficulty.EASY,
+    val challengeTargetCode: String? = null,
 )
 
 @Singleton
@@ -73,6 +84,13 @@ class ObserveAppPreferencesUseCase
                         isFocusDigestEnabled = raw.isFocusDigestEnabled,
                         isEventSuggestionsEnabled = raw.isEventSuggestionsEnabled,
                         customRingtoneUri = raw.customRingtoneUri,
+                        icsSubscriptions = raw.icsSubscriptions,
+                        alarmRules = raw.alarmRules,
+                        cascadeOffsetsMinutes = raw.cascadeOffsetsMinutes,
+                        pauseUntilEpochMillis = raw.pauseUntilEpochMillis,
+                        alarmChallengeType = raw.alarmChallengeType,
+                        challengeDifficulty = raw.challengeDifficulty,
+                        challengeTargetCode = raw.challengeTargetCode,
                     )
                 }.distinctUntilChanged()
     }

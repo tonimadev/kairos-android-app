@@ -41,6 +41,7 @@ import digital.tonima.kairos.core.R
 import digital.tonima.kairos.core.ads.components.NativeAdCard
 import digital.tonima.kairos.core.ads.components.rememberNativeAds
 import digital.tonima.kairos.core.ads.components.rememberRewardedAd
+import digital.tonima.kairos.core.model.isAlarmPausedAt
 import digital.tonima.kairos.core.ui.theme.Dimensions
 import java.time.LocalDate
 
@@ -113,6 +114,40 @@ fun EventList(
                     aiActions = aiActions,
                     compact = compactHeader,
                 )
+            }
+
+            if (isAlarmPausedAt(settingsUiState.pauseUntilEpochMillis, System.currentTimeMillis())) {
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    val pauseUntil = settingsUiState.pauseUntilEpochMillis ?: 0L
+                    val formatted =
+                        java.time.Instant.ofEpochMilli(pauseUntil)
+                            .atZone(java.time.ZoneId.systemDefault())
+                            .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+                    androidx.compose.material3.Card(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = Dimensions.PaddingNormal),
+                        colors =
+                            androidx.compose.material3.CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            ),
+                    ) {
+                        androidx.compose.foundation.layout.Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.vacation_pause_active_until, formatted),
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            androidx.compose.material3.TextButton(
+                                onClick = { settingsActions?.onPauseUntilChanged?.invoke(null) },
+                            ) {
+                                Text(stringResource(R.string.vacation_pause_resume))
+                            }
+                        }
+                    }
+                }
             }
 
             if (allEvents.isEmpty() && !uiState.isRefreshing) {

@@ -6,6 +6,10 @@ import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStore
+import digital.tonima.kairos.core.model.AlarmChallengeType
+import digital.tonima.kairos.core.model.AlarmRule
+import digital.tonima.kairos.core.model.ChallengeDifficulty
+import digital.tonima.kairos.core.model.IcsSubscription
 import kotlinx.coroutines.flow.Flow
 
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
@@ -40,10 +44,18 @@ data class RawAppPreferences(
     val isFocusDigestEnabled: Boolean = false,
     val isEventSuggestionsEnabled: Boolean = false,
     val customRingtoneUri: String? = null,
+    val icsSubscriptions: List<IcsSubscription> = emptyList(),
+    val alarmRules: List<AlarmRule> = emptyList(),
+    val cascadeOffsetsMinutes: List<Long> = emptyList(),
+    val pauseUntilEpochMillis: Long? = null,
+    val alarmChallengeType: AlarmChallengeType = AlarmChallengeType.NONE,
+    val challengeDifficulty: ChallengeDifficulty = ChallengeDifficulty.EASY,
+    val challengeTargetCode: String? = null,
 )
 
 interface AppPreferencesRepository :
     AlarmPreferencesRepository,
+    AlarmAutomationPreferencesRepository,
     EventPreferencesRepository,
     AppStatusRepository,
     NotificationPreferencesRepository {
