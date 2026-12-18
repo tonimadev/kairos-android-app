@@ -142,12 +142,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: 'master'
           token: ${{ secrets.GH_PAT }}
 
       - id: version_bumper_script
         run: |
           git config --global user.name "GitHub Actions"
           git config --global user.email "actions@github.com"
+          git pull --rebase origin master
 
           BASE_VERSION_CODE=$(($GITHUB_RUN_NUMBER * 1000))
 
@@ -170,8 +172,7 @@ jobs:
           git add gradle.properties
           if ! git diff --staged --quiet; then
             git commit -m "ci: Bump version to $NEW_VERSION_NAME (Phone: $PHONE_VERSION_CODE, Wear: $WEAR_VERSION_CODE) [skip ci]"
-            git pull --rebase origin master
-            git push
+            git push origin master
           else
             echo "No version changes to commit."
           fi
