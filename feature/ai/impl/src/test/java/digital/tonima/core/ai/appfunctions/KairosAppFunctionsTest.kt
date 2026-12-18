@@ -8,13 +8,16 @@ import digital.tonima.core.ai.usecases.GenerateDailyBriefingUseCase
 import digital.tonima.core.data.usecases.CreateEventUseCase
 import digital.tonima.core.data.usecases.GetAvailableCalendarsUseCase
 import digital.tonima.core.data.usecases.GetEventsForMonthUseCase
+import digital.tonima.core.delegates.ProUserProvider
 import digital.tonima.core.viewmodel.UiText
 import digital.tonima.kairos.core.R
 import digital.tonima.kairos.core.model.DeviceCalendar
 import digital.tonima.kairos.core.model.Event
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -32,6 +35,8 @@ class KairosAppFunctionsTest {
     private val generateDailyBriefingUseCase: GenerateDailyBriefingUseCase = mockk()
     private val getEventsForMonthUseCase: GetEventsForMonthUseCase = mockk()
     private val getAvailableCalendarsUseCase: GetAvailableCalendarsUseCase = mockk()
+    private val proUserProvider: ProUserProvider = mockk()
+    private val isAiUserFlow = MutableStateFlow(true)
     private val functions =
         KairosAppFunctions(
             context,
@@ -39,10 +44,12 @@ class KairosAppFunctionsTest {
             generateDailyBriefingUseCase,
             getEventsForMonthUseCase,
             getAvailableCalendarsUseCase,
+            proUserProvider,
         )
 
     @Before
     fun setUp() {
+        every { proUserProvider.isAiUser } returns isAiUserFlow
         coEvery { getAvailableCalendarsUseCase() } returns
             listOf(
                 DeviceCalendar(id = 1L, displayName = "Pessoal", accountName = "me"),
@@ -122,5 +129,26 @@ class KairosAppFunctionsTest {
             coEvery { generateDailyBriefingUseCase(any(), any(), any(), any()) } returns
                 BriefingResult.Error(UiText.StringResource(R.string.ai_error_network), AiErrorType.NETWORK)
             assertEquals(context.getString(R.string.ai_error_network), functions.getDailyBriefing())
+        }
+
+    @Test
+    fun `createEvent rejects blank title, invalid times, and read-only calendars`() =
+        runTest {
+            assertEquals(-1L, functions.createEvent("   ", 1_000L))
+            assertEquals(-1L, functions.createEvent("Reunião", 0L))
+            assertEquals(-1L, functions.createEvent("Reunião", 2_000L, endTime = 1_000L))
+
+            coEvery { getAvailableCalendarsUseCase() } returns
+                listOf(DeviceCalendar(id = 1L, displayName = "ReadOnly", accountName = "me", isWritable = false))
+            assertEquals(-1L, functions.createEvent("Reunião", 1_000L))
+            coVerify(exactly = 0) { createEventUseCase(any(), any(), any(), any(), any(), any(), any()) }
+        }
+
+    @Test
+    fun `getDailyBriefing returns pro-only message when user is not AI user`() =
+        runTest {
+            isAiUserFlow.value = false
+
+            assertEquals(context.getString(R.string.daily_briefing_pro_only), functions.getDailyBriefing())
         }
 }

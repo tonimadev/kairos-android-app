@@ -25,10 +25,10 @@ interface ChatHistoryDao {
         timestamp: Long,
     ): Int
 
-    @Query("SELECT * FROM chat_history WHERE conversationId = :conversationId ORDER BY timestamp ASC")
+    @Query("SELECT * FROM chat_history WHERE conversationId = :conversationId ORDER BY timestamp ASC, id ASC")
     fun observeHistory(conversationId: Long): Flow<List<ChatHistoryEntity>>
 
-    @Query("SELECT * FROM chat_history WHERE conversationId = :conversationId ORDER BY timestamp ASC")
+    @Query("SELECT * FROM chat_history WHERE conversationId = :conversationId ORDER BY timestamp ASC, id ASC")
     suspend fun getHistory(conversationId: Long): List<ChatHistoryEntity>
 
     @Insert

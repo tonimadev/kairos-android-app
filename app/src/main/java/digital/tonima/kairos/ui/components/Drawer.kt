@@ -192,7 +192,11 @@ fun DrawerContent(
                                 Intent.ACTION_VIEW,
                                 "https://play.google.com/store/account/subscriptions".toUri(),
                             )
-                        context.startActivity(browserIntent)
+                        try {
+                            context.startActivity(browserIntent)
+                        } catch (_: android.content.ActivityNotFoundException) {
+                            // No browser installed
+                        }
                         onCloseDrawer()
                     },
                     modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
@@ -294,7 +298,11 @@ fun DrawerContent(
                             type = "text/plain"
                         }
                     val shareIntent = Intent.createChooser(sendIntent, null)
-                    context.startActivity(shareIntent)
+                    try {
+                        context.startActivity(shareIntent)
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        // No share target available
+                    }
                     onCloseDrawer()
                 },
                 modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),

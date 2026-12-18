@@ -25,6 +25,7 @@ import digital.tonima.core.ai.AIConfig
 import digital.tonima.core.ai.AITool
 import digital.tonima.core.ai.model.ChatMessage
 import digital.tonima.core.ai.model.ChatMessage.FunctionResponse
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -126,6 +127,8 @@ class AiModelRepositoryImpl
                             }
                         }
                         break
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         val type = classifyError(e)
                         logcat { "AiModelRepository stream error ($type): ${e.message}" }
@@ -163,6 +166,8 @@ class AiModelRepositoryImpl
                     } else {
                         AiModelResult.Error(AiErrorType.UNKNOWN, EmptyResponseException)
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     val type = classifyError(e)
                     logcat { "AiModelRepository briefing error ($type): ${e.message}" }

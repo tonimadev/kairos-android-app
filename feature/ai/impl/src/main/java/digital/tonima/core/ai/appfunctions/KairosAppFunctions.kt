@@ -8,12 +8,13 @@ import digital.tonima.core.ai.usecases.GenerateDailyBriefingUseCase
 import digital.tonima.core.data.usecases.CreateEventUseCase
 import digital.tonima.core.data.usecases.GetAvailableCalendarsUseCase
 import digital.tonima.core.data.usecases.GetEventsForMonthUseCase
+import digital.tonima.core.delegates.ProUserProvider
+import digital.tonima.core.utils.localDate
 import digital.tonima.kairos.core.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.YearMonth
-import java.time.ZoneId
 import javax.inject.Inject
 
 /**
@@ -31,6 +32,7 @@ class KairosAppFunctions
         private val generateDailyBriefingUseCase: GenerateDailyBriefingUseCase,
         private val getEventsForMonthUseCase: GetEventsForMonthUseCase,
         private val getAvailableCalendarsUseCase: GetAvailableCalendarsUseCase,
+        private val proUserProvider: ProUserProvider,
     ) {
         /**
          * Cria um novo evento no calendário do usuário.
@@ -58,17 +60,24 @@ class KairosAppFunctions
             isAllDay: Boolean = false,
         ): Long =
             withContext(Dispatchers.IO) {
+                val trimmedTitle = title.trim()
+                if (trimmedTitle.isEmpty() || startTime <= 0L) {
+                    return@withContext -1L
+                }
                 val calculatedEndTime = endTime ?: (startTime + 3_600_000L) // +1 hour in millis
+                if (calculatedEndTime <= startTime) {
+                    return@withContext -1L
+                }
                 // The model is told to default to 1, which may not exist on this device.
                 val calendars = getAvailableCalendarsUseCase()
                 val targetCalendarId =
-                    calendars.firstOrNull { it.id == calendarId }?.id
-                        ?: calendars.firstOrNull()?.id
+                    calendars.firstOrNull { it.id == calendarId && it.isWritable }?.id
+                        ?: calendars.firstOrNull { it.isWritable }?.id
                         ?: return@withContext -1L
 
                 createEventUseCase(
                     calendarId = targetCalendarId,
-                    title = title,
+                    title = trimmedTitle,
                     description = description,
                     location = location,
                     startTime = startTime,
@@ -86,18 +95,15 @@ class KairosAppFunctions
         @AppFunctionDeclaration(isDescribedByKDoc = true)
         suspend fun getDailyBriefing(): String =
             withContext(Dispatchers.IO) {
+                if (!proUserProvider.isAiUser.value) {
+                    return@withContext appContext.getString(R.string.daily_briefing_pro_only)
+                }
                 val today = LocalDate.now()
                 val events =
                     getEventsForMonthUseCase(
                         YearMonth.from(today).atDay(1).toEpochDay(),
                     )
-                        .filter {
-                            val eventDate =
-                                java.time.Instant.ofEpochMilli(it.startTime)
-                                    .atZone(ZoneId.systemDefault())
-                                    .toLocalDate()
-                            eventDate == today
-                        }
+                        .filter { it.localDate() == today }
 
                 when (
                     val result =

@@ -42,11 +42,10 @@ class RescheduleEventTool
             )
 
         override fun parseArguments(args: Map<String, Any?>): BaseIntent? {
-            val eventId = args["event_id"]?.toString()
+            val eventId = args["event_id"]?.toString()?.trim()?.takeIf { it.isNotBlank() }
             val startTime = (args["new_start_time"] as? Number)?.toLong()
             val endTime = (args["new_end_time"] as? Number)?.toLong()
-
-            return if (eventId != null && startTime != null && endTime != null) {
+            return if (eventId != null && startTime != null && endTime != null && endTime > startTime) {
                 AiIntent.RescheduleEvent(
                     eventId = eventId,
                     newStartTime = startTime,

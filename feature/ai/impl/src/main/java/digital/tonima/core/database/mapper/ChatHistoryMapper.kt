@@ -6,7 +6,10 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.longOrNull
 import logcat.LogPriority
 import logcat.logcat
 
@@ -64,7 +67,13 @@ private fun parseJsonMap(json: String?): Map<String, Any?> =
         Json.parseToJsonElement(json ?: "{}").jsonObject.mapValues { (_, element) ->
             when (element) {
                 is JsonNull -> null
-                is JsonPrimitive -> element.content
+                is JsonPrimitive -> {
+                    if (element.isString) {
+                        element.content
+                    } else {
+                        element.booleanOrNull ?: element.longOrNull ?: element.doubleOrNull ?: element.content
+                    }
+                }
                 else -> element.toString()
             }
         }

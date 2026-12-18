@@ -7,6 +7,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
@@ -76,10 +78,14 @@ private fun HandleSideEffects(
     onPurchaseRequest: () -> Unit,
 ) {
     val context = LocalContext.current
+    val currentOnSubscriptionRequest by rememberUpdatedState(onSubscriptionRequest)
+    val currentOnPurchaseRequest by rememberUpdatedState(onPurchaseRequest)
+    val currentOnSetAiConfirmationData by rememberUpdatedState(onSetAiConfirmationData)
 
     LaunchedEffect(eventViewModel.effect) {
         eventViewModel.effect.collect { effect ->
             if (effect != null) {
+                eventViewModel.handleIntent(EventIntent.ConsumeEffect)
                 when (effect) {
                     is ShowSnackbar ->
                         snackbarHostState.showSnackbar(
@@ -121,10 +127,9 @@ private fun HandleSideEffects(
                             openPlayStoreFallback(context)
                         }
                     }
-                    RequestSubscription -> onSubscriptionRequest()
-                    RequestPurchase -> onPurchaseRequest()
+                    RequestSubscription -> currentOnSubscriptionRequest()
+                    RequestPurchase -> currentOnPurchaseRequest()
                 }
-                eventViewModel.handleIntent(EventIntent.ConsumeEffect)
             }
         }
     }
@@ -132,8 +137,9 @@ private fun HandleSideEffects(
     LaunchedEffect(aiViewModel.effect) {
         aiViewModel.effect.collect { effect ->
             if (effect != null) {
+                aiViewModel.handleIntent(AiIntent.ConsumeEffect)
                 when (effect) {
-                    is RequireUserConfirmation -> onSetAiConfirmationData(effect)
+                    is RequireUserConfirmation -> currentOnSetAiConfirmationData(effect)
                     is AiSideEffect.ShowSnackbar -> snackbarHostState.showSnackbar(effect.message.asString(context))
                     is AiSideEffect.AIToolError -> snackbarHostState.showSnackbar(effect.message.asString(context))
                     is AiSideEffect.CalendarEventCreated -> {
@@ -145,7 +151,6 @@ private fun HandleSideEffects(
                         snackbarHostState.showSnackbar(effect.message.asString(context))
                     }
                 }
-                aiViewModel.handleIntent(AiIntent.ConsumeEffect)
             }
         }
     }
@@ -153,13 +158,13 @@ private fun HandleSideEffects(
     LaunchedEffect(settingsViewModel.effect) {
         settingsViewModel.effect.collect { effect ->
             if (effect != null) {
+                settingsViewModel.handleIntent(SettingsIntent.ConsumeEffect)
                 when (effect) {
                     is digital.tonima.core.viewmodel.SettingsSideEffect.ShowSnackbar ->
                         snackbarHostState.showSnackbar(
                             effect.message.asString(context),
                         )
                 }
-                settingsViewModel.handleIntent(SettingsIntent.ConsumeEffect)
             }
         }
     }

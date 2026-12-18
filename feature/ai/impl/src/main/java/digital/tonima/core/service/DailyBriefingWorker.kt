@@ -9,11 +9,13 @@ import dagger.assisted.AssistedInject
 import digital.tonima.core.ai.repository.AiErrorType
 import digital.tonima.core.ai.usecases.BriefingResult
 import digital.tonima.core.ai.usecases.GenerateDailyBriefingUseCase
-import digital.tonima.core.data.repository.CalendarRepository
+import digital.tonima.core.data.usecases.GetEventsForMonthUseCase
 import digital.tonima.core.delegates.ProUserProvider
 import digital.tonima.core.utils.NotificationHelper
 import digital.tonima.core.utils.WidgetUpdater
+import digital.tonima.core.utils.localDate
 import digital.tonima.kairos.core.R
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -21,7 +23,6 @@ import logcat.LogPriority
 import logcat.logcat
 import java.time.LocalDate
 import java.time.YearMonth
-import java.time.ZoneId.systemDefault
 import java.time.format.DateTimeFormatter.ofPattern
 
 @HiltWorker
@@ -31,7 +32,7 @@ class DailyBriefingWorker
         @Assisted private val appContext: Context,
         @Assisted workerParams: WorkerParameters,
         private val generateDailyBriefingUseCase: GenerateDailyBriefingUseCase,
-        private val calendarRepository: CalendarRepository,
+        private val getEventsForMonthUseCase: GetEventsForMonthUseCase,
         private val widgetUpdater: WidgetUpdater,
         private val proUserProvider: ProUserProvider,
     ) : CoroutineWorker(appContext, workerParams) {
@@ -50,16 +51,11 @@ class DailyBriefingWorker
                     // Buscar eventos de hoje
                     val today = LocalDate.now()
                     val events =
-                        calendarRepository.getEventsForMonth(
+                        getEventsForMonthUseCase(
                             YearMonth.from(today).atDay(1).toEpochDay(),
-                        )
-                            .filter { event ->
-                                val eventDate =
-                                    java.time.Instant.ofEpochMilli(event.startTime)
-                                        .atZone(systemDefault())
-                                        .toLocalDate()
-                                eventDate == today
-                            }
+                        ).filter { event ->
+                            event.localDate() == today
+                        }
 
                     if (events.isEmpty()) {
                         logcat(LogPriority.INFO) { "Nenhum evento para hoje. Pulando notificação." }
@@ -98,6 +94,8 @@ class DailyBriefingWorker
                             }
                         }
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     logcat(LogPriority.ERROR) { "Erro no DailyBriefingWorker: ${e.localizedMessage}" }
                     Result.retry()

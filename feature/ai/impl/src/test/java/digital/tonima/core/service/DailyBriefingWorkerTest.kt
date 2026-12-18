@@ -11,7 +11,7 @@ import com.google.common.collect.ImmutableList
 import digital.tonima.core.ai.repository.AiErrorType
 import digital.tonima.core.ai.usecases.BriefingResult
 import digital.tonima.core.ai.usecases.GenerateDailyBriefingUseCase
-import digital.tonima.core.data.repository.CalendarRepository
+import digital.tonima.core.data.usecases.GetEventsForMonthUseCase
 import digital.tonima.core.delegates.ProUserProvider
 import digital.tonima.core.utils.WidgetUpdater
 import digital.tonima.core.viewmodel.UiText
@@ -36,7 +36,7 @@ import java.time.ZoneId
 class DailyBriefingWorkerTest {
     private val app: Application = ApplicationProvider.getApplicationContext()
     private val generateBriefing: GenerateDailyBriefingUseCase = mockk()
-    private val calendarRepository: CalendarRepository = mockk()
+    private val getEventsForMonthUseCase: GetEventsForMonthUseCase = mockk()
     private val widgetUpdater: WidgetUpdater = mockk(relaxed = true)
     private val proUserProvider: ProUserProvider = mockk()
 
@@ -49,10 +49,7 @@ class DailyBriefingWorkerTest {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         every { proUserProvider.isAiUser } returns MutableStateFlow(true)
         coEvery {
-            calendarRepository.getEventsForMonth(
-                any(),
-                any(),
-            )
+            getEventsForMonthUseCase(any())
         } returns ImmutableList.of(todayEvent, otherDayEvent)
     }
 
@@ -100,7 +97,7 @@ class DailyBriefingWorkerTest {
     @Test
     fun `a day without events gets no briefing`() =
         runTest {
-            coEvery { calendarRepository.getEventsForMonth(any(), any()) } returns ImmutableList.of(otherDayEvent)
+            coEvery { getEventsForMonthUseCase(any()) } returns ImmutableList.of(otherDayEvent)
 
             assertEquals(ListenableWorker.Result.success(), worker().doWork())
 
@@ -126,7 +123,7 @@ class DailyBriefingWorkerTest {
     @Test
     fun `unexpected failures are retried`() =
         runTest {
-            coEvery { calendarRepository.getEventsForMonth(any(), any()) } throws SecurityException("no permission")
+            coEvery { getEventsForMonthUseCase(any()) } throws SecurityException("no permission")
 
             assertEquals(ListenableWorker.Result.retry(), worker().doWork())
         }
@@ -136,7 +133,7 @@ class DailyBriefingWorkerTest {
             app,
             mockk<WorkerParameters>(relaxed = true),
             generateBriefing,
-            calendarRepository,
+            getEventsForMonthUseCase,
             widgetUpdater,
             proUserProvider,
         )

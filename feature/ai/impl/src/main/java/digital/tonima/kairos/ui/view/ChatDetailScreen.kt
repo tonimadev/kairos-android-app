@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -67,9 +67,10 @@ fun ChatDetailScreen(
     var textInput by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
 
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.size - 1)
+    LaunchedEffect(messages.size, streamingText, isAsking) {
+        val lastIndex = messages.size - (if (isAsking) 0 else 1)
+        if (lastIndex >= 0) {
+            listState.animateScrollToItem(lastIndex)
         }
     }
 
@@ -114,6 +115,7 @@ fun ChatDetailScreen(
 
                     if (textInput.isNotBlank()) {
                         IconButton(
+                            enabled = !isAsking,
                             onClick = {
                                 onSendMessage(textInput)
                                 textInput = ""
@@ -163,7 +165,10 @@ fun ChatDetailScreen(
                     .padding(padding),
             contentPadding = PaddingValues(Dimensions.SpacingNormal),
         ) {
-            items(messages) { msg ->
+            itemsIndexed(
+                items = messages,
+                key = { index, msg -> "$index-${msg.role}-${msg::class.simpleName}" },
+            ) { _, msg ->
                 ChatMessageItem(msg)
                 Spacer(modifier = Modifier.height(Dimensions.SpacingSmall))
             }
@@ -237,8 +242,9 @@ private fun ChatMessageItem(msg: ChatMessage) {
                     .padding(Dimensions.SpacingNormal),
         ) {
             SelectionContainer {
+                val parsedText = remember(textContent) { parseMarkdownToAnnotatedString(textContent) }
                 Text(
-                    text = parseMarkdownToAnnotatedString(textContent),
+                    text = parsedText,
                     color =
                         if (isUser) {
                             MaterialTheme.colorScheme.onPrimaryContainer
