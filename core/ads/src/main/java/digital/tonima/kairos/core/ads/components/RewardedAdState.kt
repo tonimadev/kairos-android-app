@@ -40,9 +40,14 @@ class RewardedAdState internal constructor(
 
     private var rewardedAd: RewardedAd? = null
     private var isShowing = false
+    private var isDisposed = false
 
-    internal fun load() {
+    internal fun load(allowRetryFromUnavailable: Boolean = false) {
+        if (status == RewardedAdStatus.Unavailable && allowRetryFromUnavailable) {
+            status = RewardedAdStatus.Disabled
+        }
         if (status != RewardedAdStatus.Disabled) return
+        isDisposed = false
         status = RewardedAdStatus.Loading
         RewardedAd.load(
             context,
@@ -50,12 +55,17 @@ class RewardedAdState internal constructor(
             AdRequest.Builder().build(),
             object : RewardedAdLoadCallback() {
                 override fun onAdLoaded(ad: RewardedAd) {
+                    if (isDisposed) {
+                        ad.fullScreenContentCallback = null
+                        return
+                    }
                     rewardedAd = ad
                     status = RewardedAdStatus.Ready
                 }
 
                 override fun onAdFailedToLoad(error: LoadAdError) {
                     logcat(LogPriority.WARN) { "Rewarded ad failed to load: ${error.message}" }
+                    if (isDisposed) return
                     rewardedAd = null
                     status = RewardedAdStatus.Unavailable
                 }
@@ -64,6 +74,7 @@ class RewardedAdState internal constructor(
     }
 
     internal fun release() {
+        isDisposed = true
         rewardedAd?.fullScreenContentCallback = null
         rewardedAd = null
         if (!isShowing) status = RewardedAdStatus.Disabled
@@ -72,7 +83,11 @@ class RewardedAdState internal constructor(
     fun show(onReward: () -> Unit) {
         val ad = rewardedAd
         val activity = context.findActivity()
-        if (ad == null || activity == null || status != RewardedAdStatus.Ready) return
+        if (ad == null || activity == null || activity.isFinishing || activity.isDestroyed ||
+            status != RewardedAdStatus.Ready
+        ) {
+            return
+        }
         isShowing = true
         // A rewarded ad is single-use: whatever happens next, a new one is loaded on demand.
         ad.fullScreenContentCallback =
@@ -89,6 +104,7 @@ class RewardedAdState internal constructor(
 
     private fun finishShowing() {
         isShowing = false
+        rewardedAd?.fullScreenContentCallback = null
         rewardedAd = null
         status = RewardedAdStatus.Disabled
     }
@@ -106,13 +122,20 @@ fun rememberRewardedAd(
     val context = LocalContext.current
     val state = remember(context, adUnitId) { RewardedAdState(context, adUnitId) }
     val canRequestAds by AdsConsent.canRequestAds.collectAsState()
-    val shouldLoad = enabled && canRequestAds && !LocalInspectionMode.current
+    val adsDisabled by AdsConsent.adsDisabledForSession.collectAsState()
+    val shouldLoad = enabled && canRequestAds && !adsDisabled && !LocalInspectionMode.current
 
     // Re-keyed on status so a fresh ad is requested after the previous (single-use) one was shown.
     LaunchedEffect(state, shouldLoad, state.status) {
-        if (shouldLoad) state.load()
+        if (shouldLoad) {
+            state.load()
+        } else {
+            state.release()
+        }
     }
-    DisposableEffect(state) { onDispose { state.release() } }
+    DisposableEffect(state, shouldLoad) {
+        onDispose { state.release() }
+    }
     return state
 }
 

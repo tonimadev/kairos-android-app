@@ -2,13 +2,50 @@ package digital.tonima.core.repository
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
 
-val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "app_preferences")
+val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "app_preferences",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+)
+
+data class RawAppPreferences(
+    val isGlobalAlarmEnabled: Boolean,
+    val vibrateOnly: Boolean,
+    val allDayAlarmsEnabled: Boolean,
+    val allDayAlarmHour: Int,
+    val alarmOffsetMinutes: Long,
+    val isLocationAlarmEnabled: Boolean,
+    val preferredTransportMode: String,
+    val enabledCalendarIds: Set<String>,
+    val snoozeTimeMinutes: Int,
+    val autostartSuggestionDismissed: Boolean,
+    val disabledEventIds: Set<String>,
+    val disabledSeriesIds: Set<String>,
+    val vibrateOnlyEventIds: Set<String>,
+    val exactAlarmPermissionSkipped: Boolean,
+    val fullScreenIntentPermissionSkipped: Boolean,
+    val skipWeekendsEnabled: Boolean,
+    val autoDismissMinutes: Int,
+    val isTemperatureInCelsius: Boolean,
+    val isAutoJoinEnabled: Boolean,
+    val isAutoFocusModeEnabled: Boolean,
+    val isEscalatingVolumeEnabled: Boolean = false,
+    val isAnnounceEventEnabled: Boolean = false,
+    val isNotificationDedupEnabled: Boolean = false,
+    val isFocusDigestEnabled: Boolean = false,
+    val isEventSuggestionsEnabled: Boolean = false,
+    val customRingtoneUri: String? = null,
+)
 
 interface AppPreferencesRepository :
     AlarmPreferencesRepository,
     EventPreferencesRepository,
     AppStatusRepository,
-    NotificationPreferencesRepository
+    NotificationPreferencesRepository {
+    fun observeAllPreferences(): Flow<RawAppPreferences>
+}

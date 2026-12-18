@@ -1,6 +1,7 @@
 package digital.tonima.core.billing
 
 import android.app.Activity
+import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -23,7 +24,7 @@ import org.junit.Test
 class BillingManagersTest {
     private val dispatcher = StandardTestDispatcher()
     private val payWall = FakePayWallManager()
-    private val activity: Activity = mockk()
+    private val activity: Activity = mockk(relaxed = true)
 
     @Before
     fun setUp() {
@@ -199,5 +200,21 @@ class BillingManagersTest {
 
             assertEquals(2, payWall.connectCalls)
             assertEquals(2, payWall.refreshCalls)
+        }
+
+    @Test
+    fun `finishing or destroyed activity does not launch billing`() =
+        runTest(dispatcher) {
+            payWall.isReady.value = true
+            every { activity.isFinishing } returns true
+            val billing = BillingManagerImpl(payWall)
+            val subscription = SubscriptionManagerImpl(payWall)
+
+            billing.launchPurchaseFlow(activity)
+            subscription.launchSubscriptionFlow(activity)
+            runCurrent()
+
+            assertTrue(payWall.purchases.isEmpty())
+            assertTrue(payWall.subscriptions.isEmpty())
         }
 }

@@ -1,8 +1,10 @@
 package digital.tonima.core.repository
 
 import android.content.Context
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -10,7 +12,10 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import com.paulrybitskyi.hiltbinder.BindType
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -60,6 +65,55 @@ class AppPreferencesRepositoryImpl
             val FOCUS_DIGEST_ENABLED = booleanPreferencesKey("focus_digest_enabled")
             val EVENT_SUGGESTIONS_ENABLED = booleanPreferencesKey("event_suggestions_enabled")
         }
+
+        private val safeData: Flow<Preferences> =
+            context.dataStore.data.catch { exception ->
+                if (exception is IOException) {
+                    emit(emptyPreferences())
+                } else {
+                    throw exception
+                }
+            }
+
+        override fun observeAllPreferences(): Flow<RawAppPreferences> =
+            safeData
+                .map { preferences ->
+                    RawAppPreferences(
+                        isGlobalAlarmEnabled = preferences[PreferencesKeys.GLOBAL_ALARM_ENABLED] ?: true,
+                        vibrateOnly = preferences[PreferencesKeys.VIBRATE_ONLY] ?: false,
+                        allDayAlarmsEnabled = preferences[PreferencesKeys.ALL_DAY_ALARMS_ENABLED] ?: false,
+                        allDayAlarmHour = preferences[PreferencesKeys.ALL_DAY_ALARM_HOUR] ?: 9,
+                        alarmOffsetMinutes = preferences[PreferencesKeys.ALARM_OFFSET_MINUTES] ?: 0L,
+                        isLocationAlarmEnabled = preferences[PreferencesKeys.LOCATION_ALARM_ENABLED] ?: false,
+                        preferredTransportMode =
+                            preferences[PreferencesKeys.PREFERRED_TRANSPORT_MODE] ?: "driving",
+                        enabledCalendarIds = preferences[PreferencesKeys.ENABLED_CALENDAR_IDS] ?: emptySet(),
+                        snoozeTimeMinutes = preferences[PreferencesKeys.SNOOZE_TIME_MINUTES] ?: 10,
+                        autostartSuggestionDismissed =
+                            preferences[PreferencesKeys.AUTOSTART_SUGGESTION_DISMISSED] ?: false,
+                        disabledEventIds = preferences[PreferencesKeys.DISABLED_EVENT_IDS] ?: emptySet(),
+                        disabledSeriesIds = preferences[PreferencesKeys.DISABLED_SERIES_IDS] ?: emptySet(),
+                        vibrateOnlyEventIds = preferences[PreferencesKeys.VIBRATE_ONLY_EVENT_IDS] ?: emptySet(),
+                        exactAlarmPermissionSkipped =
+                            preferences[PreferencesKeys.EXACT_ALARM_PERMISSION_SKIPPED] ?: false,
+                        fullScreenIntentPermissionSkipped =
+                            preferences[PreferencesKeys.FULL_SCREEN_INTENT_PERMISSION_SKIPPED] ?: false,
+                        skipWeekendsEnabled = preferences[PreferencesKeys.SKIP_WEEKENDS_ENABLED] ?: false,
+                        autoDismissMinutes = preferences[PreferencesKeys.AUTO_DISMISS_MINUTES] ?: 10,
+                        isTemperatureInCelsius = preferences[PreferencesKeys.TEMPERATURE_IN_CELSIUS] ?: true,
+                        isAutoJoinEnabled = preferences[PreferencesKeys.AUTO_JOIN_ENABLED] ?: false,
+                        isAutoFocusModeEnabled = preferences[PreferencesKeys.AUTO_FOCUS_MODE_ENABLED] ?: false,
+                        isEscalatingVolumeEnabled =
+                            preferences[PreferencesKeys.ESCALATING_VOLUME_ENABLED] ?: false,
+                        isAnnounceEventEnabled = preferences[PreferencesKeys.ANNOUNCE_EVENT_ENABLED] ?: false,
+                        isNotificationDedupEnabled =
+                            preferences[PreferencesKeys.NOTIFICATION_DEDUP_ENABLED] ?: false,
+                        isFocusDigestEnabled = preferences[PreferencesKeys.FOCUS_DIGEST_ENABLED] ?: false,
+                        isEventSuggestionsEnabled =
+                            preferences[PreferencesKeys.EVENT_SUGGESTIONS_ENABLED] ?: false,
+                        customRingtoneUri = preferences[PreferencesKeys.CUSTOM_RINGTONE_URI],
+                    )
+                }.distinctUntilChanged()
 
         override fun isGlobalAlarmEnabled(): Flow<Boolean> {
             return context.dataStore.data

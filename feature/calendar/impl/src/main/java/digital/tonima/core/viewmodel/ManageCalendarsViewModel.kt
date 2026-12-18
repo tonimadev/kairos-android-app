@@ -5,10 +5,14 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import digital.tonima.core.data.usecases.DeleteCalendarUseCase
 import digital.tonima.core.data.usecases.GetAvailableCalendarsUseCase
+import digital.tonima.core.data.usecases.ObserveAppPreferencesUseCase
+import digital.tonima.core.data.usecases.UpdateAppPreferenceUseCase
 import digital.tonima.core.data.usecases.UpdateCalendarUseCase
+import digital.tonima.kairos.core.R
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -21,6 +25,8 @@ class ManageCalendarsViewModel
         private val getAvailableCalendarsUseCase: GetAvailableCalendarsUseCase,
         private val updateCalendarUseCase: UpdateCalendarUseCase,
         private val deleteCalendarUseCase: DeleteCalendarUseCase,
+        private val observeAppPreferencesUseCase: ObserveAppPreferencesUseCase,
+        private val updateAppPreferenceUseCase: UpdateAppPreferenceUseCase,
     ) : ViewModel() {
         private val _uiState = MutableStateFlow(ManageCalendarsUiState())
         val uiState = _uiState.asStateFlow()
@@ -77,11 +83,31 @@ class ManageCalendarsViewModel
         private fun saveEdit() {
             val state = _uiState.value
             val id = state.selectedCalendarId ?: return
+            if (state.editName.isBlank()) {
+                _uiState.update {
+                    it.copy(
+                        effect =
+                            ManageCalendarsSideEffect.ShowSnackbar(
+                                UiText.StringResource(R.string.import_calendar_error_name_required),
+                            ),
+                    )
+                }
+                return
+            }
             viewModelScope.launch {
                 val success = updateCalendarUseCase(id, state.editName, state.editColor)
                 if (success) {
                     handleIntent(ManageCalendarsIntent.CloseEditDialog)
                     loadCalendars()
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            effect =
+                                ManageCalendarsSideEffect.ShowSnackbar(
+                                    UiText.StringResource(R.string.manage_calendars_error_update),
+                                ),
+                        )
+                    }
                 }
             }
         }
@@ -90,7 +116,22 @@ class ManageCalendarsViewModel
             viewModelScope.launch {
                 val success = deleteCalendarUseCase(calendarId)
                 if (success) {
+                    val enabledIds =
+                        observeAppPreferencesUseCase().firstOrNull()?.enabledCalendarIds.orEmpty()
+                    val idStr = calendarId.toString()
+                    if (idStr in enabledIds) {
+                        updateAppPreferenceUseCase.setEnabledCalendarIds(enabledIds - idStr)
+                    }
                     loadCalendars()
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            effect =
+                                ManageCalendarsSideEffect.ShowSnackbar(
+                                    UiText.StringResource(R.string.manage_calendars_error_delete),
+                                ),
+                        )
+                    }
                 }
             }
         }

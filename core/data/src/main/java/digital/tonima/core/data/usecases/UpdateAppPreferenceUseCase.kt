@@ -66,4 +66,6 @@ class UpdateAppPreferenceUseCase
         suspend fun setFocusDigestEnabled(enabled: Boolean) = repository.setFocusDigestEnabled(enabled)
 
         suspend fun setEventSuggestionsEnabled(enabled: Boolean) = repository.setEventSuggestionsEnabled(enabled)
+
+        suspend fun setCustomRingtoneUri(uri: String?) = repository.setCustomRingtoneUri(uri)
     }

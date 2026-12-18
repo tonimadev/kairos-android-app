@@ -17,12 +17,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import com.google.common.collect.ImmutableList // Adicionado para manter a imutabilidade
 import com.google.common.collect.ImmutableMap
+import digital.tonima.core.utils.localDate
 import digital.tonima.core.viewmodel.AiUiState
 import digital.tonima.core.viewmodel.EventScreenUiState
 import digital.tonima.core.viewmodel.SettingsUiState
 import digital.tonima.kairos.core.ui.theme.Dimensions
-import java.time.Instant
-import java.time.ZoneId
 
 @Composable
 fun MainContent(
@@ -46,10 +45,7 @@ fun MainContent(
         remember(uiState.events) {
             val groupedMap =
                 uiState.events.groupBy { event ->
-                    Instant.ofEpochMilli(event.startTime)
-                        .atZone(ZoneId.systemDefault())
-                        .toLocalDate()
-                        .toEpochDay()
+                    event.localDate().toEpochDay()
                 }.mapValues { (_, eventsList) ->
                     ImmutableList.copyOf(eventsList)
                 }

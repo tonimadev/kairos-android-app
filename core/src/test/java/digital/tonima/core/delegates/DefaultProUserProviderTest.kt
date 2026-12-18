@@ -31,6 +31,8 @@ class DefaultProUserProviderTest {
     private val dispatcher = StandardTestDispatcher()
     private val inAppPro = MutableStateFlow(false)
     private val subscriptionPro = MutableStateFlow(false)
+    private val billingReady = MutableStateFlow(true)
+    private val subscriptionReady = MutableStateFlow(true)
     private val billingManager: BillingManager = mockk(relaxed = true)
     private val subscriptionManager: SubscriptionManager = mockk(relaxed = true)
     private val preferences: AppPreferencesRepository = mockk(relaxed = true)
@@ -40,7 +42,9 @@ class DefaultProUserProviderTest {
     fun setUp() {
         Dispatchers.setMain(dispatcher)
         every { billingManager.isProUser } returns inAppPro
+        every { billingManager.isReady } returns billingReady
         every { subscriptionManager.isProUser } returns subscriptionPro
+        every { subscriptionManager.isReady } returns subscriptionReady
         every { preferences.isProUser() } returns flowOf(false)
         every { preferences.isAiUser() } returns flowOf(false)
     }
@@ -157,5 +161,22 @@ class DefaultProUserProviderTest {
 
             assertTrue(provider.isProUser.value)
             verify { crashReporter.recordNonFatal(any<IOException>(), any()) }
+        }
+
+    @Test
+    fun `unready stores preserve cached pro and ai status without overwriting with false`() =
+        runTest(dispatcher) {
+            billingReady.value = false
+            subscriptionReady.value = false
+            every { preferences.isProUser() } returns flowOf(true)
+            every { preferences.isAiUser() } returns flowOf(true)
+
+            val provider = DefaultProUserProvider(billingManager, subscriptionManager, preferences, crashReporter)
+            runCurrent()
+
+            assertTrue(provider.isProUser.value)
+            assertTrue(provider.isAiUser.value)
+            coVerify(exactly = 0) { preferences.setProUser(false) }
+            coVerify(exactly = 0) { preferences.setAiUser(false) }
         }
 }

@@ -17,6 +17,7 @@ object IcsParser {
         val lines = unfoldedContent.lines()
 
         var inEvent = false
+        var inAlarm = false
         var current = MutableEventState()
 
         for (line in lines) {
@@ -24,6 +25,7 @@ object IcsParser {
             when {
                 trimmedLine == "BEGIN:VEVENT" -> {
                     inEvent = true
+                    inAlarm = false
                     current = MutableEventState()
                 }
                 trimmedLine == "END:VEVENT" -> {
@@ -31,8 +33,11 @@ object IcsParser {
                         current.toEvent(events.size)?.let { events.add(it) }
                     }
                     inEvent = false
+                    inAlarm = false
                 }
-                inEvent -> applyField(trimmedLine, current)
+                inEvent && trimmedLine == "BEGIN:VALARM" -> inAlarm = true
+                inEvent && trimmedLine == "END:VALARM" -> inAlarm = false
+                inEvent && !inAlarm -> applyField(trimmedLine, current)
             }
         }
 
@@ -43,23 +48,36 @@ object IcsParser {
         trimmedLine: String,
         current: MutableEventState,
     ) {
-        val splitIndex = trimmedLine.indexOf(':')
+        val splitIndex = findPropertySeparatorIndex(trimmedLine)
         if (splitIndex == -1) return
 
         val keyPart = trimmedLine.substring(0, splitIndex)
         val valuePart = trimmedLine.substring(splitIndex + 1)
+        val propName = keyPart.substringBefore(';')
 
-        when {
-            keyPart == "SUMMARY" -> current.title = valuePart
-            keyPart.startsWith("DTSTART") -> {
+        when (propName) {
+            "SUMMARY" -> current.title = valuePart
+            "DTSTART" -> {
                 val (time, allDay) = parseTime(valuePart, extractTzid(keyPart))
                 current.startTime = time
                 if (allDay) current.isAllDay = true
             }
-            keyPart.startsWith("DTEND") -> current.endTime = parseTime(valuePart, extractTzid(keyPart)).first
-            keyPart == "LOCATION" -> current.location = valuePart
-            keyPart == "UID" -> current.uid = valuePart
+            "DTEND" -> current.endTime = parseTime(valuePart, extractTzid(keyPart)).first
+            "DURATION" -> current.durationMs = parseDurationMillis(valuePart)
+            "LOCATION" -> current.location = valuePart
+            "UID" -> current.uid = valuePart
         }
+    }
+
+    private fun findPropertySeparatorIndex(line: String): Int {
+        var inQuotes = false
+        for (i in line.indices) {
+            when (line[i]) {
+                '"' -> inQuotes = !inQuotes
+                ':' -> if (!inQuotes) return i
+            }
+        }
+        return -1
     }
 
     private fun extractTzid(keyPart: String): String? =
@@ -95,6 +113,19 @@ object IcsParser {
             timeZone = TimeZone.getTimeZone("UTC")
         }
 
+    private fun parseDurationMillis(value: String): Long? {
+        val match =
+            Regex("^P(?:(\\d+)W)?(?:(\\d+)D)?(?:T(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+)S)?)?$")
+                .matchEntire(value.trim()) ?: return null
+        val weeks = match.groupValues[1].toLongOrNull() ?: 0L
+        val days = match.groupValues[2].toLongOrNull() ?: 0L
+        val hours = match.groupValues[3].toLongOrNull() ?: 0L
+        val minutes = match.groupValues[4].toLongOrNull() ?: 0L
+        val seconds = match.groupValues[5].toLongOrNull() ?: 0L
+        val totalSeconds = (((weeks * 7 + days) * 24 + hours) * 60 + minutes) * 60 + seconds
+        return if (totalSeconds > 0L) totalSeconds * MILLIS_PER_SECOND else null
+    }
+
     private fun localDateFormat(tzid: String?): SimpleDateFormat =
         SimpleDateFormat("yyyyMMdd'T'HHmmss", Locale.US).apply {
             timeZone = tzid?.let { TimeZone.getTimeZone(it) } ?: TimeZone.getDefault()
@@ -104,12 +135,20 @@ object IcsParser {
         var title = ""
         var startTime = 0L
         var endTime = 0L
+        var durationMs: Long? = null
         var location: String? = null
         var isAllDay = false
         var uid = ""
 
         fun toEvent(eventIndex: Int): Event? {
             if (title.isEmpty() || startTime == 0L) return null
+            val resolvedEndTime =
+                when {
+                    endTime > startTime -> endTime
+                    durationMs != null -> startTime + (durationMs ?: 0L)
+                    isAllDay -> startTime + DEFAULT_ALL_DAY_DURATION_MS
+                    else -> startTime + DEFAULT_TIMED_DURATION_MS
+                }
             val id =
                 if (uid.isNotEmpty()) {
                     abs(uid.hashCode().toLong())
@@ -120,10 +159,14 @@ object IcsParser {
                 id = id,
                 title = title.replace("\\,", ",").replace("\\n", "\n"),
                 startTime = startTime,
-                endTime = endTime,
+                endTime = resolvedEndTime,
                 isAllDay = isAllDay,
                 location = location?.replace("\\,", ",")?.replace("\\n", "\n"),
             )
         }
     }
+
+    private const val MILLIS_PER_SECOND = 1_000L
+    private const val DEFAULT_TIMED_DURATION_MS = 3_600_000L
+    private const val DEFAULT_ALL_DAY_DURATION_MS = 86_400_000L
 }

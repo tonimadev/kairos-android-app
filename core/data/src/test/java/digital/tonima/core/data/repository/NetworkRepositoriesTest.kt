@@ -1,8 +1,12 @@
 package digital.tonima.core.data.repository
 
+import android.content.Context
+import android.content.pm.ApplicationInfo
 import digital.tonima.core.di.NetworkModule
 import digital.tonima.kairos.core.BuildConfig
 import digital.tonima.kairos.core.model.Weather
+import io.mockk.every
+import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -24,8 +28,13 @@ class NetworkRepositoriesTest {
     private var responseCode = 200
     private var responseBody = ""
 
+    private val context: Context =
+        mockk {
+            every { applicationInfo } returns ApplicationInfo().apply { flags = 0 }
+        }
+
     private val client: OkHttpClient =
-        NetworkModule.provideOkHttpClient()
+        NetworkModule.provideOkHttpClient(context)
             .newBuilder()
             .addInterceptor(
                 Interceptor { chain ->

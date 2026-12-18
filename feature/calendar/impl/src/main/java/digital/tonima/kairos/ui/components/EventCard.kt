@@ -39,11 +39,11 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kizitonwose.calendar.core.firstDayOfWeekFromLocale
+import digital.tonima.core.utils.localDate
 import digital.tonima.core.viewmodel.uimodel.EventUiModel
 import digital.tonima.kairos.core.R
 import java.text.SimpleDateFormat
 import java.time.DayOfWeek
-import java.util.Calendar
 import java.util.Date
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -68,18 +68,18 @@ fun EventCard(
         remember(locale, is24Hour) { SimpleDateFormat(if (is24Hour) "HH:mm" else "h:mm", locale) }
     val amPmFormat = remember(locale) { SimpleDateFormat("a", locale) }
 
-    val timeString = remember(event.startTime, timeFormat) { timeFormat.format(Date(event.startTime)) }
-    // A 24-hour clock has no AM/PM marker.
+    val allDayText = stringResource(R.string.all_day)
+    val timeString =
+        remember(event.startTime, event.isAllDay, timeFormat, allDayText) {
+            if (event.isAllDay) allDayText else timeFormat.format(Date(event.startTime))
+        }
+    // A 24-hour clock has no AM/PM marker, and all-day events don't show a clock time.
     val amPmString =
-        remember(event.startTime, amPmFormat, is24Hour) {
-            if (is24Hour) "" else amPmFormat.format(Date(event.startTime)).uppercase(locale)
+        remember(event.startTime, event.isAllDay, amPmFormat, is24Hour) {
+            if (is24Hour || event.isAllDay) "" else amPmFormat.format(Date(event.startTime)).uppercase(locale)
         }
 
-    val calendar =
-        remember(event.startTime) {
-            Calendar.getInstance().apply { timeInMillis = event.startTime }
-        }
-    val eventDayOfWeek = calendar.get(Calendar.DAY_OF_WEEK)
+    val eventDayOfWeek = remember(event.startTime, event.isAllDay) { event.localDate().dayOfWeek }
 
     Card(
         modifier = Modifier.fillMaxWidth().height(160.dp),
@@ -158,8 +158,7 @@ fun EventCard(
                                 sundayFirst.drop(start) + sundayFirst.take(start)
                             }
                         days.forEach { (dayOfWeek, day) ->
-                            // Calendar.SUNDAY is 1 and DayOfWeek.SUNDAY is 7
-                            val isSelected = dayOfWeek.value == (eventDayOfWeek + 5) % 7 + 1 && event.isAlarmEnabled
+                            val isSelected = dayOfWeek == eventDayOfWeek && event.isAlarmEnabled
 
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text(

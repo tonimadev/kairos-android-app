@@ -1,15 +1,23 @@
 package digital.tonima.kairos
 
 import digital.tonima.core.analytics.CrashReporter
+import digital.tonima.kairos.core.ads.consent.AdsConsent
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.test.StandardTestDispatcher
+import org.junit.After
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MobileAdsInitializerTest {
     private val crashReporter: CrashReporter = mockk(relaxed = true)
+
+    @After
+    fun tearDown() {
+        AdsConsent.resetAdsDisabledForTesting()
+    }
 
     @Test
     fun `a device without WebView does not crash app startup and the failure is reported`() {
@@ -18,6 +26,7 @@ class MobileAdsInitializerTest {
         initializeMobileAds(crashReporter) { throw noWebView }
 
         verify { crashReporter.recordNonFatal(noWebView, any()) }
+        assertTrue(AdsConsent.adsDisabledForSession.value)
     }
 
     @Test
@@ -51,6 +60,7 @@ class MobileAdsInitializerTest {
         dispatcher.scheduler.advanceUntilIdle()
 
         verify { crashReporter.recordNonFatal(noWebView, any()) }
+        assertTrue(AdsConsent.adsDisabledForSession.value)
     }
 
     @Test

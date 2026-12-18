@@ -16,6 +16,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.google.common.collect.ImmutableList
 import digital.tonima.core.data.usecases.DeleteCalendarUseCase
 import digital.tonima.core.data.usecases.GetAvailableCalendarsUseCase
+import digital.tonima.core.data.usecases.ObserveAppPreferencesUseCase
+import digital.tonima.core.data.usecases.UpdateAppPreferenceUseCase
 import digital.tonima.core.data.usecases.UpdateCalendarUseCase
 import digital.tonima.core.usecases.ImportIcsUseCase
 import digital.tonima.core.viewmodel.EventScreenUiState
@@ -135,7 +137,16 @@ class CalendarScreensTest {
     }
 
     private fun renderManageCalendars(onBack: () -> Unit = {}) {
-        val viewModel = ManageCalendarsViewModel(getCalendars, updateCalendar, deleteCalendar)
+        val observeAppPreferences = mockk<ObserveAppPreferencesUseCase>(relaxed = true)
+        val updateAppPreference = mockk<UpdateAppPreferenceUseCase>(relaxed = true)
+        val viewModel =
+            ManageCalendarsViewModel(
+                getCalendars,
+                updateCalendar,
+                deleteCalendar,
+                observeAppPreferences,
+                updateAppPreference,
+            )
         compose.setContent { ManageCalendarsScreen(viewModel = viewModel, onNavigateBack = onBack) }
     }
 

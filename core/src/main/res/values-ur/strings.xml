@@ -350,4 +350,6 @@
     <string name="event_suggestion_action_create">بنائیں</string>
     <string name="event_suggestion_created">ایونٹ بن گیا</string>
     <string name="event_suggestion_failed">ایونٹ نہیں بن سکا</string>
+    <string name="manage_calendars_error_update">کیلنڈر اپ ڈیٹ نہیں ہو سکا۔</string>
+    <string name="manage_calendars_error_delete">کیلنڈر حذف نہیں ہو سکا۔</string>
 </resources>

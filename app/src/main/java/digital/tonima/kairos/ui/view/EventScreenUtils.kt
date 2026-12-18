@@ -36,23 +36,37 @@ fun openAppSettings(context: Context) {
 
 fun openExactAlarmSettings(context: Context) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        context.startActivity(Intent("android.settings.REQUEST_SCHEDULE_EXACT_ALARM"))
+        val intent =
+            Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                data = Uri.fromParts("package", context.packageName, null)
+            }
+        try {
+            context.startActivity(intent)
+        } catch (_: android.content.ActivityNotFoundException) {
+            openAppSettings(context)
+        }
     } else {
         Toast.makeText(context, R.string.not_applicable_on_this_android_version, Toast.LENGTH_SHORT).show()
     }
 }
 
 fun openFullScreenIntentSettings(context: Context) {
-    val intent =
-        Intent("android.settings.MANAGE_APP_ALL_ALARMS").apply {
-            data = Uri.fromParts("package", context.packageName, null)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        val intent =
+            Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+                data = Uri.fromParts("package", context.packageName, null)
+            }
+        val resolveInfo = context.packageManager.resolveActivity(intent, 0)
+        if (resolveInfo != null) {
+            try {
+                context.startActivity(intent)
+            } catch (_: android.content.ActivityNotFoundException) {
+                openAppSettings(context)
+            }
+            return
         }
-    val resolveInfo = context.packageManager.resolveActivity(intent, 0)
-    if (resolveInfo != null) {
-        context.startActivity(intent)
-    } else {
-        Toast.makeText(context, R.string.not_applicable_on_this_android_version, Toast.LENGTH_SHORT).show()
     }
+    Toast.makeText(context, R.string.not_applicable_on_this_android_version, Toast.LENGTH_SHORT).show()
 }
 
 fun launchVoiceCapture(

@@ -138,4 +138,57 @@ class IcsParserTest {
 
         assertEquals(listOf("Ok"), events.map { it.title })
     }
+
+    @Test
+    fun `valarm summary does not overwrite event summary and parameterized props parse`() {
+        val ics =
+            """
+            BEGIN:VCALENDAR
+            BEGIN:VEVENT
+            UID:valarm-1
+            DTSTART:20260603T100000Z
+            SUMMARY;LANGUAGE=pt-BR:Reunião Importante
+            LOCATION;ALTREP="http://example.com":Sala 2
+            BEGIN:VALARM
+            ACTION:DISPLAY
+            SUMMARY:Reminder
+            TRIGGER:-PT15M
+            END:VALARM
+            END:VEVENT
+            END:VCALENDAR
+            """.trimIndent()
+
+        val event = IcsParser.parseIcs(ics).single()
+
+        assertEquals("Reunião Importante", event.title)
+        assertEquals("Sala 2", event.location)
+        assertEquals(event.startTime + 3_600_000L, event.endTime)
+    }
+
+    @Test
+    fun `duration is respected and all-day without dtend defaults to one day`() {
+        val ics =
+            """
+            BEGIN:VCALENDAR
+            BEGIN:VEVENT
+            UID:dur-1
+            DTSTART:20260603T100000Z
+            DURATION:PT30M
+            SUMMARY:Standup
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:all-day-1
+            DTSTART;VALUE=DATE:20260604
+            SUMMARY:Feriado
+            END:VEVENT
+            END:VCALENDAR
+            """.trimIndent()
+
+        val events = IcsParser.parseIcs(ics)
+
+        assertEquals(2, events.size)
+        assertEquals(events[0].startTime + 1_800_000L, events[0].endTime)
+        assertTrue(events[1].isAllDay)
+        assertEquals(events[1].startTime + 86_400_000L, events[1].endTime)
+    }
 }

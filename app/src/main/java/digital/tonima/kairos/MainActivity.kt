@@ -63,7 +63,9 @@ class MainActivity : ComponentActivity() {
         billingManager.connect()
         subscriptionManager.connect()
         // Shows the consent form when required; ad requests stay blocked until it allows them.
-        AdsConsent.gather(this)
+        if (savedInstanceState == null) {
+            AdsConsent.gather(this)
+        }
         setContent {
             KairosTheme {
                 val windowSizeClass = calculateWindowSizeClass(this)

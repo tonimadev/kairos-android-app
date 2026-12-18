@@ -559,4 +559,71 @@ class CalendarRepositoryImplTest {
                 "event_type",
             ),
         )
+
+    @Test
+    fun `getAvailableCalendars includes read-only calendars with isWritable false`() =
+        runTest {
+            val cursor =
+                MatrixCursor(
+                    arrayOf(
+                        CalendarContract.Calendars._ID,
+                        CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
+                        CalendarContract.Calendars.ACCOUNT_NAME,
+                        CalendarContract.Calendars.CALENDAR_COLOR,
+                        CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL,
+                    ),
+                )
+            cursor.addRow(arrayOf<Any?>(1L, "Work", "user@example.com", 0xFF0000, 700))
+            cursor.addRow(arrayOf<Any?>(2L, "Holidays", "holidays@local", 0x00FF00, 200))
+
+            every {
+                mockContentResolver.query(
+                    CalendarContract.Calendars.CONTENT_URI,
+                    any(),
+                    any(),
+                    any(),
+                    any(),
+                )
+            } returns cursor
+
+            val calendars = repository.getAvailableCalendars()
+
+            assertEquals(2, calendars.size)
+            assertTrue(calendars[0].isWritable)
+            assertEquals(false, calendars[1].isWritable)
+        }
+
+    @Test
+    fun `getNextUpcomingEvent sorts by BEGIN ASC and handles null title`() =
+        runTest {
+            val cursor =
+                upcomingCursor().apply {
+                    addRow(
+                        arrayOf<Any?>(
+                            99L,
+                            null,
+                            System.currentTimeMillis() + 60_000L,
+                            System.currentTimeMillis() + 120_000L,
+                            0,
+                            1L,
+                            0,
+                            null,
+                            null,
+                            null,
+                            null,
+                            0,
+                            0,
+                        ),
+                    )
+                }
+            val sortSlot = slot<String>()
+            every {
+                mockContentResolver.query(any(), any(), any(), any(), capture(sortSlot))
+            } returns cursor
+
+            val next = repository.getNextUpcomingEvent()
+
+            assertEquals("${CalendarContract.Instances.BEGIN} ASC", sortSlot.captured)
+            assertEquals("", next?.title)
+        }
 }

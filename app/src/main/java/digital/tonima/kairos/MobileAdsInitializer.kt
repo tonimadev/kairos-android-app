@@ -1,6 +1,7 @@
 package digital.tonima.kairos
 
 import digital.tonima.core.analytics.CrashReporter
+import digital.tonima.kairos.core.ads.consent.AdsConsent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -17,6 +18,7 @@ internal fun initializeMobileAds(
     try {
         initialize()
     } catch (e: RuntimeException) {
+        AdsConsent.markAdsDisabledForSession()
         crashReporter.recordNonFatal(e, "MobileAds initialization failed; ads are disabled for this session")
     }
 }

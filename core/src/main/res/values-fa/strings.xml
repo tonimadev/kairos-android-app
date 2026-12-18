@@ -350,4 +350,6 @@
     <string name="event_suggestion_action_create">ایجاد</string>
     <string name="event_suggestion_created">رویداد ایجاد شد</string>
     <string name="event_suggestion_failed">ایجاد رویداد ممکن نشد</string>
+    <string name="manage_calendars_error_update">به‌روزرسانی تقویم انجام نشد.</string>
+    <string name="manage_calendars_error_delete">حذف تقویم انجام نشد.</string>
 </resources>

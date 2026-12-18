@@ -37,8 +37,16 @@ class ToggleEventAlarmUseCase
             if (isEnabled) {
                 if (disableAllOccurrences) {
                     currentDisabledSeriesIds.remove(seriesIdStr)
+                    val seriesOccurrences = getSeriesOccurrences(event)
+                    seriesOccurrences.forEach { currentDisabledInstanceIds.remove(it.uniqueIntentId.toString()) }
+                    currentDisabledInstanceIds.remove(instanceIdStr)
                 } else {
                     currentDisabledInstanceIds.remove(instanceIdStr)
+                    if (currentDisabledSeriesIds.remove(seriesIdStr)) {
+                        getSeriesOccurrences(event)
+                            .filter { it.uniqueIntentId != event.uniqueIntentId }
+                            .forEach { currentDisabledInstanceIds.add(it.uniqueIntentId.toString()) }
+                    }
                 }
             } else {
                 if (disableAllOccurrences) {

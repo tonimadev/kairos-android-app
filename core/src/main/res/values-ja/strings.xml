@@ -353,4 +353,6 @@
     <string name="event_suggestion_action_create">作成</string>
     <string name="event_suggestion_created">予定を作成しました</string>
     <string name="event_suggestion_failed">予定を作成できませんでした</string>
+    <string name="manage_calendars_error_update">カレンダーを更新できませんでした。</string>
+    <string name="manage_calendars_error_delete">カレンダーを削除できませんでした。</string>
 </resources>

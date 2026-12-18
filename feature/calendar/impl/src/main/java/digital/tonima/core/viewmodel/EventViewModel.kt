@@ -23,6 +23,7 @@ import digital.tonima.core.usecases.ScheduleEventAlarmUseCase
 import digital.tonima.core.usecases.ToggleEventAlarmUseCase
 import digital.tonima.core.usecases.ToggleEventVibrateUseCase
 import digital.tonima.core.util.toOpenWeatherLang
+import digital.tonima.core.utils.eventLocalDate
 import digital.tonima.core.viewmodel.EventIntent.ChangeBottomTab
 import digital.tonima.core.viewmodel.EventIntent.ChangeInsightsPeriod
 import digital.tonima.core.viewmodel.EventIntent.ChangeMonth
@@ -63,6 +64,7 @@ import digital.tonima.feature.calendar.bridge.CalendarNavKey
 import digital.tonima.kairos.core.R
 import digital.tonima.kairos.core.model.Event
 import digital.tonima.kairos.core.navigation.AppNavigator
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -73,7 +75,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneId
@@ -112,6 +113,11 @@ class EventViewModel
 
         private var isGlobalAlarmEnabled = true
         private var alarmOffsetMinutes = 0L
+        private var allDayAlarmsEnabled = true
+        private var allDayAlarmHour = 9
+        private var refreshJob: Job? = null
+        private var insightsJob: Job? = null
+        private var scheduleImmediateJob: Job? = null
 
         init {
             _uiState.update { it.copy(weekendDays = ImmutableSet.copyOf(getWeekendDaysUseCase())) }
@@ -178,13 +184,25 @@ class EventViewModel
                         }
                     is ChangeBottomTab -> _uiState.update { it.copy(selectedBottomTab = intent.tabIndex) }
                     OpenImportCalendarScreen -> appNavigator.navigateTo(CalendarNavKey.ImportCalendar)
-                    CloseImportCalendarScreen -> appNavigator.popBackStack()
+                    CloseImportCalendarScreen -> {
+                        appNavigator.popBackStack()
+                        loadAvailableCalendars()
+                        refreshEvents()
+                    }
                     OpenManageCalendarsScreen -> appNavigator.navigateTo(CalendarNavKey.ManageCalendars)
-                    CloseManageCalendarsScreen -> appNavigator.popBackStack()
+                    CloseManageCalendarsScreen -> {
+                        appNavigator.popBackStack()
+                        loadAvailableCalendars()
+                        refreshEvents()
+                    }
                     is ChangeInsightsPeriod -> {
                         _uiState.update { it.copy(selectedInsightsPeriod = intent.period) }
-                        val stats = getMeetingTimeStatsUseCase(intent.period)
-                        _uiState.update { it.copy(meetingStats = stats) }
+                        insightsJob?.cancel()
+                        insightsJob =
+                            viewModelScope.launch {
+                                val stats = getMeetingTimeStatsUseCase(intent.period)
+                                _uiState.update { it.copy(meetingStats = stats) }
+                            }
                     }
                     is SearchQueryChanged -> _uiState.update { it.copy(searchQuery = intent.query) }
                     is ShowCreateEventDialog -> _uiState.update { it.copy(showCreateEventDialog = true) }
@@ -201,97 +219,143 @@ class EventViewModel
         }
 
         private fun observePreferences() {
-            observeAppPreferencesUseCase().onEach { appPrefs ->
-                val prevGlobalEnabled = isGlobalAlarmEnabled
-                isGlobalAlarmEnabled = appPrefs.isGlobalAlarmEnabled
-                alarmOffsetMinutes = appPrefs.alarmOffsetMinutes
-
-                _uiState.update { state ->
-                    state.copy(
-                        enabledCalendarIds = appPrefs.enabledCalendarIds.mapNotNull { it.toLongOrNull() }.toSet(),
+            observeAppPreferencesUseCase()
+                .map { prefs ->
+                    RelevantEventPrefs(
+                        isGlobalAlarmEnabled = prefs.isGlobalAlarmEnabled,
+                        allDayAlarmsEnabled = prefs.allDayAlarmsEnabled,
+                        allDayAlarmHour = prefs.allDayAlarmHour,
+                        alarmOffsetMinutes = prefs.alarmOffsetMinutes,
+                        isLocationAlarmEnabled = prefs.isLocationAlarmEnabled,
+                        preferredTransportMode = prefs.preferredTransportMode,
+                        enabledCalendarIds = prefs.enabledCalendarIds,
+                        disabledEventIds = prefs.disabledEventIds,
+                        disabledSeriesIds = prefs.disabledSeriesIds,
+                        vibrateOnlyEventIds = prefs.vibrateOnlyEventIds,
+                        skipWeekendsEnabled = prefs.skipWeekendsEnabled,
                     )
-                }
+                }.distinctUntilChanged()
+                .onEach { appPrefs ->
+                    val prevGlobalEnabled = isGlobalAlarmEnabled
+                    isGlobalAlarmEnabled = appPrefs.isGlobalAlarmEnabled
+                    alarmOffsetMinutes = appPrefs.alarmOffsetMinutes
+                    allDayAlarmsEnabled = appPrefs.allDayAlarmsEnabled
+                    allDayAlarmHour = appPrefs.allDayAlarmHour
 
-                if (prevGlobalEnabled && !appPrefs.isGlobalAlarmEnabled) {
-                    _uiState.value.events.forEach { cancelEventAlarmUseCase(it.toDomainModel()) }
-                }
+                    _uiState.update { state ->
+                        state.copy(
+                            enabledCalendarIds = appPrefs.enabledCalendarIds.mapNotNull { it.toLongOrNull() }.toSet(),
+                        )
+                    }
 
-                refreshEvents()
-            }.launchIn(viewModelScope)
+                    if (prevGlobalEnabled && !appPrefs.isGlobalAlarmEnabled) {
+                        _uiState.value.events.forEach { cancelEventAlarmUseCase(it.toDomainModel()) }
+                    }
+
+                    refreshEvents()
+                }.launchIn(viewModelScope)
         }
 
         private fun refreshEvents() {
             val permissions = checkPermissionsUseCase()
-            if (!permissions.hasCalendarPermission) return
+            if (!permissions.hasCalendarPermission) {
+                _uiState.update { it.copy(isRefreshing = false) }
+                return
+            }
 
-            viewModelScope.launch {
-                _uiState.update { it.copy(isRefreshing = true) }
+            if (_uiState.value.availableCalendars.isEmpty()) {
+                loadAvailableCalendars()
+                insightsJob?.cancel()
+                insightsJob =
+                    viewModelScope.launch {
+                        val stats = getMeetingTimeStatsUseCase(_uiState.value.selectedInsightsPeriod)
+                        _uiState.update { it.copy(meetingStats = stats) }
+                    }
+            }
 
-                val calendarEvents = getEventsForMonthUseCase(_uiState.value.currentMonth)
+            refreshJob?.cancel()
+            refreshJob =
+                viewModelScope.launch {
+                    _uiState.update { it.copy(isRefreshing = true) }
 
-                val appPrefs = observeAppPreferencesUseCase().first()
+                    val calendarEvents = getEventsForMonthUseCase(_uiState.value.currentMonth)
 
-                val updatedEvents =
-                    calendarEvents.map { event ->
-                        val isInstanceDisabled = appPrefs.disabledEventIds.contains(event.uniqueIntentId.toString())
-                        val isSeriesDisabled = appPrefs.disabledSeriesIds.contains(event.id.toString())
-                        val isVibrateOnly = appPrefs.vibrateOnlyEventIds.contains(event.uniqueIntentId.toString())
-                        val isAlarmEnabled = !(isInstanceDisabled || isSeriesDisabled)
+                    val appPrefs = observeAppPreferencesUseCase().first()
+                    val now = System.currentTimeMillis()
+                    val travelWindowEnd = now + TimeUnit.HOURS.toMillis(DEPARTURE_LOOKAHEAD_HOURS)
 
-                        var departureTime: Long? = null
-                        var travelTimeMinutes: Int? = null
+                    val updatedEvents =
+                        calendarEvents.map { event ->
+                            val isInstanceDisabled = appPrefs.disabledEventIds.contains(event.uniqueIntentId.toString())
+                            val isSeriesDisabled = appPrefs.disabledSeriesIds.contains(event.id.toString())
+                            val isVibrateOnly = appPrefs.vibrateOnlyEventIds.contains(event.uniqueIntentId.toString())
+                            val isAlarmEnabled = !(isInstanceDisabled || isSeriesDisabled)
 
-                        if (isAlarmEnabled && _uiState.value.isAiUser && event.location != null) {
-                            val departureInfo = calculateDepartureTimeUseCase(event)
-                            departureTime = departureInfo?.departureTime
-                            travelTimeMinutes = departureInfo?.travelTimeMinutes
+                            var departureTime: Long? = null
+                            var travelTimeMinutes: Int? = null
+
+                            if (isAlarmEnabled &&
+                                _uiState.value.isAiUser &&
+                                !event.isAllDay &&
+                                !event.location.isNullOrBlank() &&
+                                event.startTime in now..travelWindowEnd
+                            ) {
+                                val departureInfo = calculateDepartureTimeUseCase(event)
+                                departureTime = departureInfo?.departureTime
+                                travelTimeMinutes = departureInfo?.travelTimeMinutes
+                            }
+
+                            event.copy(
+                                isAlarmEnabled = isAlarmEnabled,
+                                vibrateOnly = isVibrateOnly,
+                                departureTime = departureTime,
+                                travelTimeMinutes = travelTimeMinutes,
+                            )
                         }
-
-                        event.copy(
-                            isAlarmEnabled = isAlarmEnabled,
-                            vibrateOnly = isVibrateOnly,
-                            departureTime = departureTime,
-                            travelTimeMinutes = travelTimeMinutes,
+                    val enrichedEvents = detectConflictsAndBuffers(updatedEvents)
+                    _uiState.update { state ->
+                        state.copy(
+                            events = ImmutableList.copyOf(enrichedEvents.map { it.toUiModel() }),
+                            isRefreshing = false,
                         )
                     }
-                val enrichedEvents = detectConflictsAndBuffers(updatedEvents)
-                _uiState.update { state ->
-                    state.copy(
-                        events = ImmutableList.copyOf(enrichedEvents.map { it.toUiModel() }),
-                        isRefreshing = false,
-                    )
-                }
 
-                if (isGlobalAlarmEnabled) {
-                    scheduleImmediateEvents(enrichedEvents)
+                    if (isGlobalAlarmEnabled) {
+                        scheduleImmediateEvents(enrichedEvents)
+                    }
                 }
-            }
         }
 
         private fun detectConflictsAndBuffers(events: List<Event>): List<Event> {
             if (events.size < 2) return events
-            val nonAllDay = events.filter { !it.isAllDay && it.endTime > it.startTime }
-            val conflictIds = mutableSetOf<Long>()
-            val backToBackIds = mutableSetOf<Long>()
+            val nonAllDay = events.filter { !it.isAllDay && it.endTime > it.startTime }.sortedBy { it.startTime }
+            val conflictKeys = mutableSetOf<Int>()
+            val backToBackKeys = mutableSetOf<Int>()
 
             for (i in nonAllDay.indices) {
+                val a = nonAllDay[i]
                 for (j in i + 1 until nonAllDay.size) {
-                    val a = nonAllDay[i]
                     val b = nonAllDay[j]
+                    if (b.startTime > a.endTime + BACK_TO_BACK_WINDOW_MS) {
+                        break
+                    }
                     if (a.startTime < b.endTime && b.startTime < a.endTime) {
-                        conflictIds.add(a.id)
-                        conflictIds.add(b.id)
+                        conflictKeys.add(a.uniqueIntentId)
+                        conflictKeys.add(b.uniqueIntentId)
                     }
                     val gap = b.startTime - a.endTime
-                    if (gap in 0..300_000) {
-                        backToBackIds.add(a.id)
-                        backToBackIds.add(b.id)
+                    if (gap in 0..BACK_TO_BACK_WINDOW_MS) {
+                        backToBackKeys.add(a.uniqueIntentId)
+                        backToBackKeys.add(b.uniqueIntentId)
                     }
                 }
             }
 
             return events.map { event ->
-                event.copy(hasConflict = event.id in conflictIds, isBackToBack = event.id in backToBackIds)
+                event.copy(
+                    hasConflict = event.uniqueIntentId in conflictKeys,
+                    isBackToBack = event.uniqueIntentId in backToBackKeys,
+                )
             }
         }
 
@@ -299,23 +363,28 @@ class EventViewModel
             val now = System.currentTimeMillis()
             val windowEnd = now + TimeUnit.MINUTES.toMillis(75 + alarmOffsetMinutes)
 
-            viewModelScope.launch {
-                events.filter { it.isAlarmEnabled }.forEach { event ->
-                    val triggerTime =
-                        if (_uiState.value.isAiUser && event.location != null) {
-                            calculateDepartureTimeUseCase(event)?.departureTime
-                        } else {
-                            null
+            scheduleImmediateJob?.cancel()
+            scheduleImmediateJob =
+                viewModelScope.launch {
+                    events.filter { it.isAlarmEnabled }.forEach { event ->
+                        val alarmFireTime =
+                            if (event.isAllDay) {
+                                if (!allDayAlarmsEnabled) return@forEach
+                                eventLocalDate(event.startTime, isAllDay = true)
+                                    .atTime(allDayAlarmHour, 0)
+                                    .atZone(ZoneId.systemDefault())
+                                    .toInstant()
+                                    .toEpochMilli()
+                            } else {
+                                event.departureTime ?: (
+                                    event.startTime - TimeUnit.MINUTES.toMillis(alarmOffsetMinutes)
+                                )
+                            }
+                        if (alarmFireTime in (now + 1)..windowEnd) {
+                            scheduleEventAlarmUseCase(event, event.departureTime)
                         }
-                    val alarmFireTime =
-                        triggerTime ?: (
-                            event.startTime - TimeUnit.MINUTES.toMillis(alarmOffsetMinutes)
-                        )
-                    if (alarmFireTime in (now + 1)..windowEnd) {
-                        scheduleEventAlarmUseCase(event, triggerTime)
                     }
                 }
-            }
         }
 
         private fun onMonthChanged(yearMonthEpoch: Long) {
@@ -327,12 +396,16 @@ class EventViewModel
             // CORREÇÃO: Usar Epoch Day correto para representar o currentMonth
             val today = LocalDate.now()
             val firstDayOfMonthEpoch = YearMonth.from(today).atDay(1).toEpochDay()
+            val monthChanged = firstDayOfMonthEpoch != _uiState.value.currentMonth
 
             _uiState.update {
                 it.copy(
                     selectedDate = today.toEpochDay(),
                     currentMonth = firstDayOfMonthEpoch,
                 )
+            }
+            if (monthChanged) {
+                refreshEvents()
             }
         }
 
@@ -351,7 +424,12 @@ class EventViewModel
             val current = _uiState.value.enabledCalendarIds.toMutableSet()
 
             if (current.isEmpty()) current.addAll(allIds)
-            if (enabled) current.add(calendarId) else current.remove(calendarId)
+            if (enabled) {
+                current.add(calendarId)
+            } else {
+                if (current.size <= 1 && calendarId in current) return
+                current.remove(calendarId)
+            }
 
             val newLongSet: Set<Long> = if (current.containsAll(allIds)) emptySet() else current
             _uiState.update { it.copy(enabledCalendarIds = newLongSet) }
@@ -377,7 +455,7 @@ class EventViewModel
                     logEventUseCase.logEventCreated()
                     handleIntent(DismissCreateEventDialog)
 
-                    val eventDate = Instant.ofEpochMilli(intent.startTime).atZone(ZoneId.systemDefault()).toLocalDate()
+                    val eventDate = eventLocalDate(intent.startTime, intent.isAllDay)
 
                     val eventMonthEpoch = YearMonth.from(eventDate).atDay(1).toEpochDay()
 
@@ -386,7 +464,8 @@ class EventViewModel
                         onMonthChanged(eventMonthEpoch)
                     }
 
-                    if (!_uiState.value.enabledCalendarIds.contains(intent.calendarId)) {
+                    val enabledIds = _uiState.value.enabledCalendarIds
+                    if (enabledIds.isNotEmpty() && !enabledIds.contains(intent.calendarId)) {
                         onCalendarFilterToggle(intent.calendarId, true)
                     }
 
@@ -450,6 +529,25 @@ class EventViewModel
                     _uiState.update { it.copy(isWeatherLoading = false, weatherError = "Location unavailable") }
                 }
             }
+        }
+
+        private data class RelevantEventPrefs(
+            val isGlobalAlarmEnabled: Boolean,
+            val allDayAlarmsEnabled: Boolean,
+            val allDayAlarmHour: Int,
+            val alarmOffsetMinutes: Long,
+            val isLocationAlarmEnabled: Boolean,
+            val preferredTransportMode: String,
+            val enabledCalendarIds: Set<String>,
+            val disabledEventIds: Set<String>,
+            val disabledSeriesIds: Set<String>,
+            val vibrateOnlyEventIds: Set<String>,
+            val skipWeekendsEnabled: Boolean,
+        )
+
+        private companion object {
+            const val DEPARTURE_LOOKAHEAD_HOURS = 4L
+            const val BACK_TO_BACK_WINDOW_MS = 300_000L
         }
     }
 

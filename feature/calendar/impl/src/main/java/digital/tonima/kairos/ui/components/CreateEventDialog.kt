@@ -26,6 +26,7 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,7 +93,13 @@ fun CreateEventDialog(
     var endDate by remember(initialEndDateTime) { mutableStateOf(initialEndDateTime.toLocalDate()) }
     var endTime by remember(initialEndDateTime) { mutableStateOf(initialEndDateTime.toLocalTime()) }
     var isAllDay by remember(voiceEventData) { mutableStateOf(voiceEventData?.isAllDay ?: false) }
-    var selectedCalendar by remember { mutableStateOf(availableCalendars.firstOrNull()) }
+    val writableCalendars = remember(availableCalendars) { availableCalendars.filter { it.isWritable } }
+    var selectedCalendar by remember { mutableStateOf(writableCalendars.firstOrNull()) }
+    LaunchedEffect(writableCalendars) {
+        if (selectedCalendar == null || writableCalendars.none { it.id == selectedCalendar?.id }) {
+            selectedCalendar = writableCalendars.firstOrNull()
+        }
+    }
     var calendarExpanded by remember { mutableStateOf(false) }
 
     var showStartDatePicker by remember { mutableStateOf(false) }
@@ -141,7 +148,7 @@ fun CreateEventDialog(
                         expanded = calendarExpanded,
                         onDismissRequest = { calendarExpanded = false },
                     ) {
-                        availableCalendars.forEach { calendar ->
+                        writableCalendars.forEach { calendar ->
                             DropdownMenuItem(
                                 text = { Text(calendar.displayName) },
                                 onClick = {

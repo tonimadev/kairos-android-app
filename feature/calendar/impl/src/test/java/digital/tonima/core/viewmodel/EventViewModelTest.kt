@@ -635,6 +635,75 @@ class EventViewModelTest {
             assertEquals(emptySet<Long>(), state.enabledCalendarIds)
         }
 
+    @Test
+    fun `recurring conflicts are scoped per occurrence instead of all occurrences of the series`() =
+        runTest {
+            val day1 = LocalDate.of(2026, 5, 10)
+            val day2 = LocalDate.of(2026, 5, 11)
+            val zone = java.time.ZoneId.systemDefault()
+            val standup1 =
+                Event(
+                    id = 42L,
+                    title = "Standup",
+                    startTime = day1.atTime(9, 0).atZone(zone).toInstant().toEpochMilli(),
+                    endTime = day1.atTime(9, 30).atZone(zone).toInstant().toEpochMilli(),
+                    isRecurring = true,
+                )
+            val standup2 =
+                standup1.copy(
+                    startTime = day2.atTime(9, 0).atZone(zone).toInstant().toEpochMilli(),
+                    endTime = day2.atTime(9, 30).atZone(zone).toInstant().toEpochMilli(),
+                )
+            val conflictOnDay1 =
+                Event(
+                    id = 99L,
+                    title = "Urgent Call",
+                    startTime = day1.atTime(9, 15).atZone(zone).toInstant().toEpochMilli(),
+                    endTime = day1.atTime(9, 45).atZone(zone).toInstant().toEpochMilli(),
+                )
+            coEvery { mockGetEventsForMonthUseCase(any()) } returns listOf(standup1, standup2, conflictOnDay1)
+            viewModel.handleIntent(EventIntent.ChangeMonth(YearMonth.of(2026, 5).atDay(1).toEpochDay()))
+            advanceUntilIdle()
+
+            val uiEvents = viewModel.uiState.value.events
+            assertTrue(uiEvents.first { it.startTime == standup1.startTime }.hasConflict)
+            assertFalse(uiEvents.first { it.startTime == standup2.startTime }.hasConflict)
+        }
+
+    @Test
+    fun `returnToToday reloads events when changing back from another month`() =
+        runTest {
+            advanceUntilIdle()
+            val otherMonth = YearMonth.now().plusMonths(2).atDay(1).toEpochDay()
+            viewModel.handleIntent(EventIntent.ChangeMonth(otherMonth))
+            advanceUntilIdle()
+            clearMocks(mockGetEventsForMonthUseCase, answers = false)
+
+            viewModel.handleIntent(EventIntent.ReturnToToday)
+            advanceUntilIdle()
+
+            coVerify(atLeast = 1) { mockGetEventsForMonthUseCase(YearMonth.now().atDay(1).toEpochDay()) }
+        }
+
+    @Test
+    fun `refreshEvents resets isRefreshing when calendar permission is denied`() =
+        runTest {
+            every { mockCheckPermissionsUseCase() } returns
+                PermissionState(
+                    hasCalendarPermission = false,
+                    hasPostNotificationsPermission = true,
+                    hasExactAlarmPermission = true,
+                    hasFullScreenIntentPermission = true,
+                    hasLocationPermission = false,
+                    hasBackgroundLocationPermission = false,
+                )
+
+            viewModel.handleIntent(EventIntent.ChangeMonth(YearMonth.now().plusMonths(1).atDay(1).toEpochDay()))
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.isRefreshing)
+        }
+
     private fun TestScope.loadEvents(vararg events: Event): Map<Long, EventUiModel> {
         coEvery { mockGetEventsForMonthUseCase(any()) } returns events.toList()
         viewModel.handleIntent(EventIntent.ChangeMonth(YearMonth.now().atDay(1).toEpochDay()))

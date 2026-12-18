@@ -17,6 +17,7 @@ import com.google.android.gms.wearable.Wearable
 import digital.tonima.core.data.usecases.ObserveAppPreferencesUseCase
 import digital.tonima.core.data.usecases.UpdateAppPreferenceUseCase
 import digital.tonima.core.repository.AppPreferencesRepository
+import digital.tonima.core.repository.RawAppPreferences
 import digital.tonima.core.sync.WearSyncSchema.PATH_REQUEST_SYNC
 import digital.tonima.core.viewmodel.uimodel.EventUiModel
 import digital.tonima.kairos.core.model.Event
@@ -73,6 +74,36 @@ class WearCalendarViewModelTest {
         private val autoFocusModeEnabled = MutableStateFlow(false)
         private val isProUser = MutableStateFlow(false)
         private val isAiUser = MutableStateFlow(false)
+
+        override fun observeAllPreferences() =
+            kotlinx.coroutines.flow.combine(
+                global,
+                disabledInstances,
+                disabledSeries,
+            ) { isGlobal, disabledInst, disabledSer ->
+                RawAppPreferences(
+                    isGlobalAlarmEnabled = isGlobal,
+                    vibrateOnly = vibrateOnly.value,
+                    allDayAlarmsEnabled = allDayAlarmsEnabled.value,
+                    allDayAlarmHour = allDayAlarmHour.value,
+                    alarmOffsetMinutes = alarmOffsetMinutes.value,
+                    isLocationAlarmEnabled = false,
+                    preferredTransportMode = "driving",
+                    enabledCalendarIds = enabledCalendarIds.value,
+                    snoozeTimeMinutes = snoozeTimeMinutes.value,
+                    autostartSuggestionDismissed = autostartSuggestionDismissed.value,
+                    disabledEventIds = disabledInst,
+                    disabledSeriesIds = disabledSer,
+                    vibrateOnlyEventIds = vibrateOnlyEventIds.value,
+                    exactAlarmPermissionSkipped = exactAlarmSkipped.value,
+                    fullScreenIntentPermissionSkipped = fullScreenIntentSkipped.value,
+                    skipWeekendsEnabled = skipWeekendsEnabled.value,
+                    autoDismissMinutes = autoDismissMinutes.value,
+                    isTemperatureInCelsius = isTemperatureInCelsius.value,
+                    isAutoJoinEnabled = autoJoinEnabled.value,
+                    isAutoFocusModeEnabled = autoFocusModeEnabled.value,
+                )
+            }
 
         override fun isGlobalAlarmEnabled() = global as Flow<Boolean>
 

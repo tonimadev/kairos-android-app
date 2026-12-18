@@ -322,4 +322,42 @@ class SettingsViewModelTest {
 
             assertTrue(viewModel.uiState.value.hasNotificationListenerAccess)
         }
+
+    @Test
+    fun `custom ringtone uri is persisted and observed from preferences`() =
+        runTest {
+            viewModel.handleIntent(SettingsIntent.UpdateCustomRingtoneUri("content://media/tone/7"))
+            advanceUntilIdle()
+
+            coVerify { mockUpdateAppPreferenceUseCase.setCustomRingtoneUri("content://media/tone/7") }
+            assertEquals("content://media/tone/7", viewModel.uiState.value.customRingtoneUri)
+
+            appPreferencesFlow.value = defaultAppPreferences().copy(customRingtoneUri = "content://media/tone/9")
+            advanceUntilIdle()
+
+            assertEquals("content://media/tone/9", viewModel.uiState.value.customRingtoneUri)
+        }
+
+    @Test
+    fun `skipped exact alarm permission from preferences updates hasExactAlarmPermission`() =
+        runTest {
+            every { mockCheckPermissionsUseCase() } returns
+                PermissionState(
+                    hasCalendarPermission = true,
+                    hasPostNotificationsPermission = true,
+                    hasExactAlarmPermission = false,
+                    hasFullScreenIntentPermission = false,
+                    hasLocationPermission = false,
+                    hasBackgroundLocationPermission = false,
+                )
+            appPreferencesFlow.value =
+                defaultAppPreferences().copy(
+                    exactAlarmPermissionSkipped = true,
+                    fullScreenIntentPermissionSkipped = true,
+                )
+            advanceUntilIdle()
+
+            assertTrue(viewModel.uiState.value.hasExactAlarmPermission)
+            assertTrue(viewModel.uiState.value.hasFullScreenIntentPermission)
+        }
 }

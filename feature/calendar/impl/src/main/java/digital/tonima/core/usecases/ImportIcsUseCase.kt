@@ -1,8 +1,12 @@
 package digital.tonima.core.usecases
 
 import digital.tonima.core.data.repository.CalendarRepository
+import digital.tonima.core.repository.AppPreferencesRepository
 import digital.tonima.core.utils.IcsParser
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import logcat.logcat
 import javax.inject.Inject
@@ -18,50 +22,53 @@ class ImportIcsUseCase
     @Inject
     constructor(
         private val calendarRepository: CalendarRepository,
-        private val toggleEventAlarmUseCase: ToggleEventAlarmUseCase,
+        private val appPreferencesRepository: AppPreferencesRepository,
     ) {
         suspend operator fun invoke(
             content: String,
             calendarName: String,
             color: Int,
             alarmsEnabled: Boolean,
-        ): Result<Unit> {
-            return try {
-                val events = IcsParser.parseIcs(content)
-                if (events.isEmpty()) return Result.failure(ImportIcsException.NoEvents())
+        ): Result<Unit> =
+            withContext(Dispatchers.IO) {
+                try {
+                    val events = IcsParser.parseIcs(content)
+                    if (events.isEmpty()) return@withContext Result.failure(ImportIcsException.NoEvents())
 
-                val calendarId =
-                    calendarRepository.createLocalCalendar(calendarName, color)
-                        ?: return Result.failure(ImportIcsException.CalendarCreationFailed())
+                    val calendarId =
+                        calendarRepository.createLocalCalendar(calendarName, color)
+                            ?: return@withContext Result.failure(ImportIcsException.CalendarCreationFailed())
 
-                for (event in events) {
-                    val insertedId =
-                        calendarRepository.insertEvent(
-                            calendarId = calendarId,
-                            title = event.title,
-                            description = null,
-                            location = event.location,
-                            startTime = event.startTime,
-                            endTime = event.endTime,
-                            isAllDay = event.isAllDay,
-                        )
+                    val disabledSeriesToAdd = mutableSetOf<String>()
+                    for (event in events) {
+                        val insertedId =
+                            calendarRepository.insertEvent(
+                                calendarId = calendarId,
+                                title = event.title,
+                                description = null,
+                                location = event.location,
+                                startTime = event.startTime,
+                                endTime = event.endTime,
+                                isAllDay = event.isAllDay,
+                            )
 
-                    if (insertedId != null && !alarmsEnabled) {
-                        val savedEvent = event.copy(id = insertedId)
-                        toggleEventAlarmUseCase.invoke(
-                            event = savedEvent,
-                            isEnabled = false,
-                            disableAllOccurrences = true,
-                        )
+                        if (insertedId != null && !alarmsEnabled) {
+                            disabledSeriesToAdd.add(insertedId.toString())
+                        }
                     }
-                }
 
-                Result.success(Unit)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                logcat(LogPriority.ERROR) { "ICS import failed: ${e.message}" }
-                Result.failure(e)
+                    if (disabledSeriesToAdd.isNotEmpty()) {
+                        val currentDisabled =
+                            appPreferencesRepository.getDisabledSeriesIds().firstOrNull().orEmpty()
+                        appPreferencesRepository.setDisabledSeriesIds(currentDisabled + disabledSeriesToAdd)
+                    }
+
+                    Result.success(Unit)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logcat(LogPriority.ERROR) { "ICS import failed: ${e.message}" }
+                    Result.failure(e)
+                }
             }
-        }
     }

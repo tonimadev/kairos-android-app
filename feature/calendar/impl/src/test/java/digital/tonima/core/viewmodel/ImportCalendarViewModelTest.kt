@@ -129,14 +129,39 @@ class ImportCalendarViewModelTest {
 
     @Test
     fun `importing from a url downloads its content`() {
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/cal.ics") { exchange ->
+            val bytes = ICS.toByteArray(Charsets.UTF_8)
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        try {
+            val viewModel = viewModel()
+            viewModel.handleIntent(ImportCalendarIntent.UpdateName("Feriados"))
+            viewModel.handleIntent(ImportCalendarIntent.UpdateUrl("http://127.0.0.1:${server.address.port}/cal.ics"))
+
+            viewModel.handleIntent(ImportCalendarIntent.SubmitImport)
+
+            assertTrue(viewModel.awaitIdle().isSuccess)
+            coVerify { importIcs(ICS, "Feriados", any(), false) }
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `file url scheme is rejected for url import`() {
         val viewModel = viewModel()
         viewModel.handleIntent(ImportCalendarIntent.UpdateName("Feriados"))
         viewModel.handleIntent(ImportCalendarIntent.UpdateUrl(icsFile.toURI().toString()))
 
         viewModel.handleIntent(ImportCalendarIntent.SubmitImport)
 
-        assertTrue(viewModel.awaitIdle().isSuccess)
-        coVerify { importIcs(ICS, "Feriados", any(), false) }
+        val state = viewModel.awaitIdle()
+        assertFalse(state.isSuccess)
+        assertNotNull(state.error)
+        coVerify(exactly = 0) { importIcs(any(), any(), any(), any()) }
     }
 
     @Test

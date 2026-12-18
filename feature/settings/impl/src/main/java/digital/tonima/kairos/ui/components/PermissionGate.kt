@@ -3,6 +3,7 @@ package digital.tonima.kairos.ui.components
 import androidx.compose.runtime.Composable
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.MultiplePermissionsState
+import com.google.accompanist.permissions.isGranted
 import digital.tonima.core.viewmodel.SettingsUiState
 
 @OptIn(ExperimentalPermissionsApi::class)
@@ -27,7 +28,8 @@ fun PermissionGate(
             )
         }
 
-        settingsUiState.isLocationAlarmEnabled && !locationPermissionState.allPermissionsGranted -> {
+        settingsUiState.isLocationAlarmEnabled &&
+            locationPermissionState.permissions.none { it.status.isGranted } -> {
             StandardPermissionsScreen(
                 onSettingsClick = openAppSettings,
                 onRetryClick = { locationPermissionState.launchMultiplePermissionRequest() },

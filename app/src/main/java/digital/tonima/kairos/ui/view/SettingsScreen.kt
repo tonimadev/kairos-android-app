@@ -49,7 +49,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -70,6 +72,8 @@ import digital.tonima.kairos.core.model.AlarmOffset
 import digital.tonima.kairos.core.model.DeviceCalendar
 import digital.tonima.kairos.core.ui.theme.Dimensions
 import digital.tonima.kairos.ui.components.SettingsActions
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.LocalTime
 import kotlin.math.roundToInt
 
@@ -213,16 +217,22 @@ fun SettingsScreen(
                 HorizontalDivider(modifier = Modifier.padding(vertical = Dimensions.PaddingTiny))
 
                 Column {
+                    var snoozeSlider by remember(settingsUiState.snoozeTimeMinutes) {
+                        mutableFloatStateOf(settingsUiState.snoozeTimeMinutes.toFloat())
+                    }
                     Text(
                         text =
                             stringResource(R.string.snooze_time_label) +
-                                ": ${settingsUiState.snoozeTimeMinutes} min",
+                                ": ${snoozeSlider.roundToInt()} min",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Slider(
-                        value = settingsUiState.snoozeTimeMinutes.toFloat(),
-                        onValueChange = { settingsActions.onSnoozeTimeChanged(it.roundToInt()) },
+                        value = snoozeSlider,
+                        onValueChange = { snoozeSlider = it },
+                        onValueChangeFinished = {
+                            settingsActions.onSnoozeTimeChanged(snoozeSlider.roundToInt())
+                        },
                         valueRange = 5f..60f,
                         steps = 10,
                         modifier = Modifier.fillMaxWidth(),
@@ -232,16 +242,22 @@ fun SettingsScreen(
                 HorizontalDivider(modifier = Modifier.padding(vertical = Dimensions.PaddingTiny))
 
                 Column {
+                    var autoDismissSlider by remember(settingsUiState.autoDismissMinutes) {
+                        mutableFloatStateOf(settingsUiState.autoDismissMinutes.toFloat())
+                    }
                     Text(
                         text =
                             stringResource(R.string.auto_dismiss_label) +
-                                ": ${settingsUiState.autoDismissMinutes} min",
+                                ": ${autoDismissSlider.roundToInt()} min",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Slider(
-                        value = settingsUiState.autoDismissMinutes.toFloat(),
-                        onValueChange = { settingsActions.onAutoDismissMinutesChanged(it.roundToInt()) },
+                        value = autoDismissSlider,
+                        onValueChange = { autoDismissSlider = it },
+                        onValueChangeFinished = {
+                            settingsActions.onAutoDismissMinutesChanged(autoDismissSlider.roundToInt())
+                        },
                         valueRange = 1f..30f,
                         steps = 28,
                         modifier = Modifier.fillMaxWidth(),
@@ -368,15 +384,24 @@ fun CustomRingtoneSection(
         }
 
     val defaultRingtoneName = stringResource(R.string.default_ringtone)
-    val ringtoneName =
-        remember(customRingtoneUri, defaultRingtoneName) {
+    var ringtoneName by remember(defaultRingtoneName) { mutableStateOf(defaultRingtoneName) }
+    LaunchedEffect(customRingtoneUri, defaultRingtoneName) {
+        ringtoneName =
             if (customRingtoneUri == null) {
                 defaultRingtoneName
             } else {
-                RingtoneManager.getRingtone(context, customRingtoneUri.toUri())?.getTitle(context)
-                    ?: defaultRingtoneName
+                withContext(Dispatchers.IO) {
+                    try {
+                        RingtoneManager.getRingtone(context, customRingtoneUri.toUri())?.getTitle(context)
+                            ?: defaultRingtoneName
+                    } catch (_: SecurityException) {
+                        defaultRingtoneName
+                    } catch (_: RuntimeException) {
+                        defaultRingtoneName
+                    }
+                }
             }
-        }
+    }
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -468,16 +493,20 @@ private fun AllDayAlarmsSection(
     }
 
     if (enabled) {
+        val context = LocalContext.current
+        val timeFormatter = remember(context) { LocalizedDateTime.time(context) }
+        var hourSlider by remember(hour) { mutableFloatStateOf(hour.toFloat()) }
         Text(
             text =
                 stringResource(R.string.all_day_alarm_time) +
-                    ": ${LocalTime.of(hour, 0).format(LocalizedDateTime.time(LocalContext.current))}",
+                    ": ${LocalTime.of(hourSlider.roundToInt(), 0).format(timeFormatter)}",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Slider(
-            value = hour.toFloat(),
-            onValueChange = { onHourChange(it.roundToInt()) },
+            value = hourSlider,
+            onValueChange = { hourSlider = it },
+            onValueChangeFinished = { onHourChange(hourSlider.roundToInt()) },
             valueRange = 0f..23f,
             steps = 22,
             modifier = Modifier.fillMaxWidth(),
@@ -588,7 +617,7 @@ private fun LocationAlarmSection(
         )
     }
 
-    if (isEnabled) {
+    if (isEnabled && isAiUser) {
         TransportModeDropdown(
             preferredTransportMode = preferredTransportMode,
             onTransportModeChanged = onTransportModeChanged,
@@ -603,14 +632,20 @@ private fun TransportModeDropdown(
     onTransportModeChanged: (String) -> Unit,
 ) {
     var transportExpanded by remember { mutableStateOf(false) }
-    val transportModes = listOf("driving", "walking", "bicycling", "transit")
+    val transportModes = remember { listOf("driving", "walking", "bicycling", "transit") }
+    val drivingLabel = stringResource(R.string.transport_driving)
+    val walkingLabel = stringResource(R.string.transport_walking)
+    val bicyclingLabel = stringResource(R.string.transport_bicycling)
+    val transitLabel = stringResource(R.string.transport_transit)
     val transportLabels =
-        mapOf(
-            "driving" to stringResource(R.string.transport_driving),
-            "walking" to stringResource(R.string.transport_walking),
-            "bicycling" to stringResource(R.string.transport_bicycling),
-            "transit" to stringResource(R.string.transport_transit),
-        )
+        remember(drivingLabel, walkingLabel, bicyclingLabel, transitLabel) {
+            mapOf(
+                "driving" to drivingLabel,
+                "walking" to walkingLabel,
+                "bicycling" to bicyclingLabel,
+                "transit" to transitLabel,
+            )
+        }
 
     ExposedDropdownMenuBox(
         expanded = transportExpanded,

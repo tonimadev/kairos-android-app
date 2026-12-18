@@ -95,21 +95,29 @@ class SettingsViewModel
                     CheckPermissions -> checkPermissions()
                     SkipExactAlarmPermission -> {
                         updateAppPreferenceUseCase.setExactAlarmPermissionSkipped(true)
-                        checkPermissions()
+                        _uiState.update {
+                            it.copy(skippedExactAlarmPermission = true, hasExactAlarmPermission = true)
+                        }
                     }
                     SkipFullScreenIntentPermission -> {
                         updateAppPreferenceUseCase.setFullScreenIntentPermissionSkipped(true)
-                        checkPermissions()
+                        _uiState.update {
+                            it.copy(skippedFullScreenIntentPermission = true, hasFullScreenIntentPermission = true)
+                        }
                     }
                     OpenSettings -> appNavigator.navigateTo(SettingsNavKey.Root)
                     CloseSettings -> appNavigator.popBackStack()
-                    is UpdateCustomRingtoneUri -> _uiState.update { it.copy(customRingtoneUri = intent.uri) }
+                    is UpdateCustomRingtoneUri -> {
+                        updateAppPreferenceUseCase.setCustomRingtoneUri(intent.uri)
+                        _uiState.update { it.copy(customRingtoneUri = intent.uri) }
+                    }
                 }
             }
         }
 
         private fun observePreferences() {
             observeAppPreferencesUseCase().onEach { appPrefs ->
+                val permissions = checkPermissionsUseCase()
                 _uiState.update { state ->
                     state.copy(
                         isGlobalAlarmEnabled = appPrefs.isGlobalAlarmEnabled,
@@ -122,6 +130,10 @@ class SettingsViewModel
                         snoozeTimeMinutes = appPrefs.snoozeTimeMinutes,
                         skippedExactAlarmPermission = appPrefs.exactAlarmPermissionSkipped,
                         skippedFullScreenIntentPermission = appPrefs.fullScreenIntentPermissionSkipped,
+                        hasExactAlarmPermission =
+                            permissions.hasExactAlarmPermission || appPrefs.exactAlarmPermissionSkipped,
+                        hasFullScreenIntentPermission =
+                            permissions.hasFullScreenIntentPermission || appPrefs.fullScreenIntentPermissionSkipped,
                         showAutostartSuggestion = needsAutostartPermission() && !appPrefs.autostartSuggestionDismissed,
                         skipWeekends = appPrefs.skipWeekendsEnabled,
                         autoDismissMinutes = appPrefs.autoDismissMinutes,
@@ -133,6 +145,7 @@ class SettingsViewModel
                         isNotificationDedupEnabled = appPrefs.isNotificationDedupEnabled,
                         isFocusDigestEnabled = appPrefs.isFocusDigestEnabled,
                         isEventSuggestionsEnabled = appPrefs.isEventSuggestionsEnabled,
+                        customRingtoneUri = appPrefs.customRingtoneUri,
                     )
                 }
             }.launchIn(viewModelScope)

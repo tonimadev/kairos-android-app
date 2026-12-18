@@ -350,4 +350,6 @@
     <string name="event_suggestion_action_create">তৈরি করুন</string>
     <string name="event_suggestion_created">ইভেন্ট তৈরি হয়েছে</string>
     <string name="event_suggestion_failed">ইভেন্ট তৈরি করা যায়নি</string>
+    <string name="manage_calendars_error_update">ক্যালেন্ডার আপডেট করা যায়নি।</string>
+    <string name="manage_calendars_error_delete">ক্যালেন্ডার মুছে ফেলা যায়নি।</string>
 </resources>
