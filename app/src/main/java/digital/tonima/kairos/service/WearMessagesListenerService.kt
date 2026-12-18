@@ -5,6 +5,7 @@ import androidx.work.ExistingWorkPolicy.REPLACE
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST
 import androidx.work.WorkManager
+import com.google.android.gms.tasks.Tasks
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
 import com.google.android.gms.wearable.DataMapItem
@@ -30,40 +31,65 @@ class WearMessagesListenerService : WearableListenerService() {
         }
     }
 
+    @Volatile
+    private var cachedLocalNodeId: String? = null
+
+    private fun resolveLocalNodeId(): String? {
+        cachedLocalNodeId?.let { return it }
+        return try {
+            Tasks.await(Wearable.getNodeClient(applicationContext).localNode).id.also {
+                cachedLocalNodeId = it
+            }
+        } catch (t: Exception) {
+            logcat(LogPriority.WARN) { "Phone: Could not resolve local node id: ${t.localizedMessage}" }
+            null
+        }
+    }
+
     override fun onDataChanged(dataEvents: DataEventBuffer) {
         super.onDataChanged(dataEvents)
+        val localNodeId = resolveLocalNodeId()
         dataEvents.use { buffer ->
             buffer.forEach { event ->
                 if (event.type == DataEvent.TYPE_CHANGED) {
                     val path = event.dataItem.uri.path ?: ""
+                    val hostNodeId = event.dataItem.uri.host
+                    if (localNodeId != null && hostNodeId == localNodeId) {
+                        return@forEach
+                    }
                     when {
                         path.startsWith(PATH_DISMISS_ALARM) -> {
-                            val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
-                            val uniqueId = dataMap.getInt(EXTRA_UNIQUE_ID, -1)
-                            logcat { "Phone: Received dismiss alarm sync for uniqueId: $uniqueId" }
-                            AlarmSoundAndVibrateService.stopAlarm(
-                                context = applicationContext,
-                                source = "WEAR_SYNC",
-                                uniqueId = uniqueId,
-                            )
-                            deleteConsumedDataItem(event.dataItem.uri)
+                            try {
+                                val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
+                                val uniqueId = dataMap.getInt(EXTRA_UNIQUE_ID, -1)
+                                logcat { "Phone: Received dismiss alarm sync for uniqueId: $uniqueId" }
+                                AlarmSoundAndVibrateService.stopAlarm(
+                                    context = applicationContext,
+                                    source = "WEAR_SYNC",
+                                    uniqueId = uniqueId,
+                                )
+                                deleteConsumedDataItem(event.dataItem.uri)
+                            } catch (e: Exception) {
+                                logcat(LogPriority.WARN) { "Phone: Failed to process dismiss: ${e.message}" }
+                            }
                         }
                         path.startsWith(PATH_SNOOZE_ALARM) -> {
-                            // Phone could also react to snooze if it wants to show notification
-                            // or schedule local snooze
-                            // For now, stopping the local alarm is enough as the snooze will be rescheduled
-                            val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
-                            val uniqueId = dataMap.getInt(EXTRA_UNIQUE_ID, -1)
-                            logcat {
-                                "Phone: Received snooze alarm sync for uniqueId: " +
-                                    "$uniqueId. Stopping local alarm."
+                            try {
+                                val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
+                                val uniqueId = dataMap.getInt(EXTRA_UNIQUE_ID, -1)
+                                logcat {
+                                    "Phone: Received snooze alarm sync for uniqueId: " +
+                                        "$uniqueId. Stopping local alarm."
+                                }
+                                AlarmSoundAndVibrateService.stopAlarm(
+                                    context = applicationContext,
+                                    source = "WEAR_SYNC",
+                                    uniqueId = uniqueId,
+                                )
+                                deleteConsumedDataItem(event.dataItem.uri)
+                            } catch (e: Exception) {
+                                logcat(LogPriority.WARN) { "Phone: Failed to process snooze: ${e.message}" }
                             }
-                            AlarmSoundAndVibrateService.stopAlarm(
-                                context = applicationContext,
-                                source = "WEAR_SYNC",
-                                uniqueId = uniqueId,
-                            )
-                            deleteConsumedDataItem(event.dataItem.uri)
                         }
                     }
                 }

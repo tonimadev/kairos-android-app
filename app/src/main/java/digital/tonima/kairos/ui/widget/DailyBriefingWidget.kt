@@ -22,6 +22,7 @@ import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.updateAll
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
@@ -45,13 +46,17 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import digital.tonima.core.ai.repository.DailyBriefingRepository
 import digital.tonima.core.analytics.CrashReporter
-import digital.tonima.core.billing.SubscriptionManager
-import digital.tonima.core.data.repository.CalendarRepository
+import digital.tonima.core.data.usecases.GetEventsForMonthUseCase
+import digital.tonima.core.delegates.ProUserProvider
 import digital.tonima.core.utils.LocalizedDateTime
+import digital.tonima.core.utils.localDate
 import digital.tonima.kairos.MainActivity
 import digital.tonima.kairos.core.R
 import digital.tonima.kairos.core.model.Event
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import logcat.LogPriority
 import logcat.logcat
 import java.time.Instant.ofEpochMilli
@@ -66,9 +71,9 @@ class DailyBriefingWidget : GlanceAppWidget() {
     interface DailyBriefingEntryPoint {
         fun dailyBriefingRepository(): DailyBriefingRepository
 
-        fun calendarRepository(): CalendarRepository
+        fun getEventsForMonthUseCase(): GetEventsForMonthUseCase
 
-        fun subscriptionManager(): SubscriptionManager
+        fun proUserProvider(): ProUserProvider
 
         fun crashReporter(): CrashReporter
     }
@@ -83,21 +88,18 @@ class DailyBriefingWidget : GlanceAppWidget() {
                 DailyBriefingEntryPoint::class.java,
             )
         val repository = entryPoint.dailyBriefingRepository()
-        val calendarRepo = entryPoint.calendarRepository()
-        val subscriptionManager = entryPoint.subscriptionManager()
+        val getEventsForMonth = entryPoint.getEventsForMonthUseCase()
+        val proUserProvider = entryPoint.proUserProvider()
 
         // Buscar eventos de hoje
         val today = LocalDate.now()
+        val now = System.currentTimeMillis()
         val events =
             try {
                 val filteredList =
-                    calendarRepo.getEventsForMonth(YearMonth.from(today).atDay(1).toEpochDay())
+                    getEventsForMonth(YearMonth.from(today).atDay(1).toEpochDay())
                         .filter { event ->
-                            val eventDate =
-                                ofEpochMilli(event.startTime)
-                                    .atZone(systemDefault())
-                                    .toLocalDate()
-                            eventDate == today && event.startTime > System.currentTimeMillis()
+                            event.localDate() == today && (event.isAllDay || event.endTime > now)
                         }
                         .sortedBy { it.startTime }
                         .take(3)
@@ -114,10 +116,10 @@ class DailyBriefingWidget : GlanceAppWidget() {
 
         provideContent {
             val briefing by repository.getDailyBriefing().collectAsState(initial = null)
-            val isPro by subscriptionManager.isProUser.collectAsState()
+            val isAiUser by proUserProvider.isAiUser.collectAsState()
 
             GlanceTheme {
-                WidgetContent(briefing, events, isPro)
+                WidgetContent(briefing, events, isAiUser || briefing != null)
             }
         }
     }
@@ -170,6 +172,7 @@ class DailyBriefingWidget : GlanceAppWidget() {
                                 color = GlanceTheme.colors.onSurface,
                                 fontSize = 14.sp,
                             ),
+                        maxLines = 4,
                     )
                 }
 
@@ -282,6 +285,20 @@ class DailyBriefingWidget : GlanceAppWidget() {
                     ),
                 maxLines = 1,
             )
+        }
+    }
+
+    companion object {
+        fun refreshAll(context: Context) {
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    DailyBriefingWidget().updateAll(context.applicationContext)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    logcat(LogPriority.WARN) { "DailyBriefingWidget: refreshAll failed: ${e.message}" }
+                }
+            }
         }
     }
 }

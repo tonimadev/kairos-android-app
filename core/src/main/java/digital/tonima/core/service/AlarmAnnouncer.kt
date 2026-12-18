@@ -21,7 +21,9 @@ class AlarmAnnouncer(
     private var finished = false
     private val tts: TextToSpeech = TextToSpeech(context.applicationContext) { status -> onInit(status) }
 
+    @Synchronized
     private fun onInit(status: Int) {
+        if (finished) return
         if (status != TextToSpeech.SUCCESS) {
             logcat(LogPriority.WARN) { "AlarmAnnouncer: text-to-speech unavailable (status $status)" }
             finish()

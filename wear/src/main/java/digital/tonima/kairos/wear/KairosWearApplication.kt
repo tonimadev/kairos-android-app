@@ -1,7 +1,6 @@
 package digital.tonima.kairos.wear
 
 import android.app.Application
-import android.os.Build
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import androidx.work.Constraints
@@ -58,9 +57,6 @@ class KairosWearApplication :
 
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            setupRecurringWork()
-        }
     }
 
     private fun setupLogger() {

@@ -36,7 +36,8 @@ class CachedEventSchedulingWorker
             return try {
                 val isGlobalAlarmEnabled = appPreferencesRepository.isGlobalAlarmEnabled().firstOrNull() ?: true
                 if (!isGlobalAlarmEnabled) {
-                    logcat(LogPriority.INFO) { "Wear: Global alarms disabled; not scheduling." }
+                    logcat(LogPriority.INFO) { "Wear: Global alarms disabled; cancelling scheduled alarms." }
+                    WearEventCache.loadScheduled(applicationContext).forEach { scheduler.cancel(it) }
                     return Result.success()
                 }
 
@@ -62,33 +63,36 @@ class CachedEventSchedulingWorker
                     )}..${sdf.format(Date(scheduleWindowEnd))}"
                 }
 
-                val toSchedule =
-                    events
-                        .filter { event ->
-                            val alarmFireTime =
-                                if (event.isAllDay) {
-                                    if (!allDayAlarmsEnabled) return@filter false
-                                    val eventDate =
-                                        Instant
-                                            .ofEpochMilli(event.startTime)
-                                            .atZone(ZoneId.of("UTC"))
-                                            .toLocalDate()
-                                    eventDate
-                                        .atTime(LocalTime.of(allDayAlarmHour, 0))
-                                        .atZone(ZoneId.systemDefault())
-                                        .toInstant()
-                                        .toEpochMilli()
-                                } else {
-                                    event.startTime - TimeUnit.MINUTES.toMillis(offsetMinutes)
-                                }
-                            alarmFireTime in (now + 1)..scheduleWindowEnd
-                        }.filter { e ->
-                            val instanceDisabled = disabledInstanceIds.contains(e.uniqueIntentId.toString())
-                            val seriesDisabled = disabledSeriesIds.contains(e.id.toString())
-                            !(instanceDisabled || seriesDisabled)
-                        }
+                val enabledEvents =
+                    events.filter { e ->
+                        val instanceDisabled = disabledInstanceIds.contains(e.uniqueIntentId.toString())
+                        val seriesDisabled = disabledSeriesIds.contains(e.id.toString())
+                        !(instanceDisabled || seriesDisabled)
+                    }
 
-                cancelRemovedEvents(events, now)
+                val toSchedule =
+                    enabledEvents.filter { event ->
+                        val alarmFireTime =
+                            if (event.isAllDay) {
+                                if (!allDayAlarmsEnabled) return@filter false
+                                val eventDate =
+                                    Instant
+                                        .ofEpochMilli(event.startTime)
+                                        .atZone(ZoneId.of("UTC"))
+                                        .toLocalDate()
+                                eventDate
+                                    .atTime(LocalTime.of(allDayAlarmHour, 0))
+                                    .atZone(ZoneId.systemDefault())
+                                    .toInstant()
+                                    .toEpochMilli()
+                            } else {
+                                event.departureTime?.takeIf { it > now }
+                                    ?: (event.startTime - TimeUnit.MINUTES.toMillis(offsetMinutes))
+                            }
+                        alarmFireTime in (now + 1)..scheduleWindowEnd
+                    }
+
+                cancelRemovedEvents(enabledEvents, now)
 
                 if (toSchedule.isEmpty()) {
                     logcat { "Wear: No cached events to schedule in window." }

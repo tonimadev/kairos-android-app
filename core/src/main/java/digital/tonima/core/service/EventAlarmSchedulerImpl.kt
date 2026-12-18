@@ -50,10 +50,11 @@ class EventAlarmSchedulerImpl
             event: Event,
             triggerTime: Long?,
         ) {
-            val skipWeekends =
+            val prefs =
                 runBlocking {
-                    preferencesRepository.isSkipWeekendsEnabled().firstOrNull() ?: false
+                    preferencesRepository.observeAllPreferences().firstOrNull()
                 }
+            val skipWeekends = prefs?.skipWeekendsEnabled ?: false
 
             if (skipWeekends) {
                 val eventDayOfWeek =
@@ -64,6 +65,7 @@ class EventAlarmSchedulerImpl
                     }
                 if (eventDayOfWeek in weekendDaysProvider.weekendDays()) {
                     logcat { "Skipping alarm for event on weekend: ${event.title}" }
+                    cancel(event)
                     return
                 }
             }
@@ -71,32 +73,24 @@ class EventAlarmSchedulerImpl
             val alarmTime =
                 triggerTime
                     ?: if (event.isAllDay) {
-                        val allDayAlarmsEnabled =
-                            runBlocking {
-                                preferencesRepository.isAllDayAlarmsEnabled().firstOrNull() ?: true
-                            }
+                        val allDayAlarmsEnabled = prefs?.allDayAlarmsEnabled ?: true
 
                         if (!allDayAlarmsEnabled) {
                             logcat {
                                 "Skipping alarm for all-day event (disabled in settings): ${event.title}"
                             }
+                            cancel(event)
                             return
                         }
 
-                        val alarmHour =
-                            runBlocking {
-                                preferencesRepository.getAllDayAlarmHour().firstOrNull() ?: 9
-                            }
+                        val alarmHour = prefs?.allDayAlarmHour ?: 9
 
                         val instant = Instant.ofEpochMilli(event.startTime)
                         val localDate = instant.atZone(ZoneId.of("UTC")).toLocalDate()
                         val alarmDateTime = localDate.atTime(LocalTime.of(alarmHour, 0))
                         alarmDateTime.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
                     } else {
-                        val offsetMinutes =
-                            runBlocking {
-                                preferencesRepository.getAlarmOffsetMinutes().firstOrNull() ?: 0L
-                            }
+                        val offsetMinutes = prefs?.alarmOffsetMinutes ?: 0L
                         val offset = AlarmOffset.fromMinutes(offsetMinutes)
                         event.startTime - java.util.concurrent.TimeUnit.MINUTES.toMillis(offset.minutes)
                     }
@@ -111,6 +105,7 @@ class EventAlarmSchedulerImpl
                 logcat {
                     "Skipping alarm for event '${event.title}': alarm time ($alarmTime) is in the past."
                 }
+                cancel(event)
                 return
             }
 
@@ -146,12 +141,14 @@ class EventAlarmSchedulerImpl
                 if (canScheduleExact) {
                     val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
                     val showIntent =
-                        PendingIntent.getActivity(
-                            context,
-                            0,
-                            launchIntent,
-                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                        )
+                        launchIntent?.let {
+                            PendingIntent.getActivity(
+                                context,
+                                0,
+                                it,
+                                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                            )
+                        }
                     alarmManager.setAlarmClock(
                         AlarmManager.AlarmClockInfo(alarmTime, showIntent),
                         pendingIntent,
@@ -229,12 +226,14 @@ class EventAlarmSchedulerImpl
                 if (canScheduleExact) {
                     val launchIntent = context.packageManager.getLaunchIntentForPackage(context.packageName)
                     val showIntent =
-                        PendingIntent.getActivity(
-                            context,
-                            0,
-                            launchIntent,
-                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                        )
+                        launchIntent?.let {
+                            PendingIntent.getActivity(
+                                context,
+                                0,
+                                it,
+                                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                            )
+                        }
                     alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(alarmTime, showIntent), pendingIntent)
                 } else {
                     alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, alarmTime, pendingIntent)

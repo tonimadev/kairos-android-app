@@ -33,7 +33,13 @@ object UpcomingEventWidgetRefresh {
             alarmManager.cancel(pendingIntent)
             return
         }
-        alarmManager.set(AlarmManager.RTC, triggerAtMillis, pendingIntent)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+            alarmManager.canScheduleExactAlarms()
+        ) {
+            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC, triggerAtMillis, pendingIntent)
+        } else {
+            alarmManager.setAndAllowWhileIdle(AlarmManager.RTC, triggerAtMillis, pendingIntent)
+        }
         logcat { "UpcomingEventWidget: next refresh at $triggerAtMillis" }
     }
 

@@ -1,7 +1,6 @@
 package digital.tonima.kairos.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -14,17 +13,15 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.material.ExperimentalMaterialApi
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.TipsAndUpdates
-import androidx.compose.material.pullrefresh.PullRefreshIndicator
-import androidx.compose.material.pullrefresh.pullRefresh
-import androidx.compose.material.pullrefresh.rememberPullRefreshState
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,7 +44,7 @@ import digital.tonima.kairos.core.ads.components.rememberRewardedAd
 import digital.tonima.kairos.core.ui.theme.Dimensions
 import java.time.LocalDate
 
-@OptIn(ExperimentalMaterialApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EventList(
     modifier: Modifier = Modifier,
@@ -61,8 +58,6 @@ fun EventList(
     compactHeader: Boolean = false,
     settingsActions: SettingsActions? = null,
 ) {
-    val pullRefreshState =
-        rememberPullRefreshState(refreshing = uiState.isRefreshing, onRefresh = eventActions.onRefresh)
     val today = remember { LocalDate.now().toEpochDay() }
 
     val allEvents =
@@ -97,7 +92,11 @@ fun EventList(
     val feed = remember(allEvents, nativeAds.size) { buildEventFeed(allEvents, nativeAds.size) }
     val adLabel = stringResource(R.string.ad_label)
 
-    Box(modifier = modifier.pullRefresh(pullRefreshState)) {
+    PullToRefreshBox(
+        isRefreshing = uiState.isRefreshing,
+        onRefresh = eventActions.onRefresh,
+        modifier = modifier,
+    ) {
         LazyVerticalGrid(
             columns = GridCells.Adaptive(minSize = 180.dp),
             modifier = Modifier.fillMaxSize(),
@@ -208,12 +207,6 @@ fun EventList(
                 Spacer(modifier = Modifier.height(Dimensions.ListBottomSpacer))
             }
         }
-
-        PullRefreshIndicator(
-            refreshing = uiState.isRefreshing,
-            state = pullRefreshState,
-            modifier = Modifier.align(Alignment.TopCenter),
-        )
 
         pendingToggle.value?.let { (pendingEvent, pendingEnabled) ->
             AlertDialog(

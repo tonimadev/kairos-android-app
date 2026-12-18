@@ -146,6 +146,15 @@ class WakeUpReceiverTest {
         assertTrue(workInfos(BRIEFING_WORK).isEmpty())
     }
 
+    @Test
+    fun `time and timezone changes reschedule alarms`() {
+        WakeUpReceiver().onReceive(app, Intent(Intent.ACTION_TIME_CHANGED))
+        assertRescheduleEnqueued()
+
+        WakeUpReceiver().onReceive(app, Intent(Intent.ACTION_TIMEZONE_CHANGED))
+        assertRescheduleEnqueued()
+    }
+
     private fun assertRescheduleEnqueued() {
         val infos = workInfos(RESCHEDULE_WORK)
         assertEquals(1, infos.size)

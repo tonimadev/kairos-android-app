@@ -72,6 +72,7 @@ class NextEventTileService : SuspendingTileService() {
         return TileBuilders.Tile
             .Builder()
             .setResourcesVersion(RESOURCES_VERSION)
+            .setFreshnessIntervalMillis(java.util.concurrent.TimeUnit.MINUTES.toMillis(15))
             .setTileTimeline(
                 TimelineBuilders.Timeline
                     .Builder()

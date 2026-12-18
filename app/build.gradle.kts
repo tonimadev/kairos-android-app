@@ -86,7 +86,7 @@ android {
                 val localProperties = Properties()
                 val localPropertiesFile = rootProject.file("local.properties")
                 if (localPropertiesFile.exists()) {
-                    localProperties.load(FileInputStream(localPropertiesFile))
+                    FileInputStream(localPropertiesFile).use { localProperties.load(it) }
                 }
 
                 // Unset GitHub secrets expand to an empty string rather than a missing variable, so
@@ -200,7 +200,6 @@ dependencies {
     baselineProfile(project(":baselineprofile"))
 
     debugImplementation(libs.androidx.compose.ui.test.manifest)
-    debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     implementation(libs.accompanist.permissions)
@@ -221,7 +220,6 @@ dependencies {
     implementation(libs.androidx.navigation3.runtime)
     implementation(libs.androidx.navigation3.ui)
     implementation(libs.androidx.profileinstaller)
-    implementation(libs.androidx.window)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.compose.icons.extended)
     implementation(libs.google.firebase.analytics)

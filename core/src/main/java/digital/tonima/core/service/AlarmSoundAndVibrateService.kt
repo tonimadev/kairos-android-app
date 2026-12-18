@@ -32,6 +32,7 @@ import digital.tonima.core.analytics.coroutineExceptionHandler
 import digital.tonima.core.analytics.runOrReport
 import digital.tonima.core.receiver.AlarmReceiver
 import digital.tonima.core.repository.AppPreferencesRepositoryImpl
+import digital.tonima.core.repository.RawAppPreferences
 import digital.tonima.core.sync.WearMessagingHelper
 import digital.tonima.kairos.core.R
 import kotlinx.coroutines.CoroutineScope
@@ -61,6 +62,7 @@ class AlarmSoundAndVibrateService : Service() {
         const val EXTRA_START_ALARM_SOUND = "EXTRA_START_ALARM_SOUND"
         private const val NOTIFICATION_CHANNEL_ID = "calendar_alarm_channel"
         const val NOTIFICATION_ID = 0xA11A7
+        private const val WEAR_SYNC_TIMEOUT_MS = 2_000L
 
         fun startAlarm(
             context: Context,
@@ -112,7 +114,19 @@ class AlarmSoundAndVibrateService : Service() {
                     putExtra(EXTRA_SOURCE, source)
                     putExtra(EXTRA_UNIQUE_ID, uniqueId)
                 }
-            ContextCompat.startForegroundService(context, stopIntent)
+            try {
+                context.startService(stopIntent)
+            } catch (e: IllegalStateException) {
+                if (!isBackgroundStartBlocked(e)) throw e
+                logcat(logcat.LogPriority.WARN) {
+                    "AlarmSoundAndVibrateService: background stopService fallback for $source ($uniqueId)"
+                }
+                context.stopService(Intent(context, AlarmSoundAndVibrateService::class.java))
+                (context.getSystemService(NOTIFICATION_SERVICE) as? NotificationManager)?.cancel(NOTIFICATION_ID)
+                context.sendBroadcast(
+                    Intent(ACTION_FINISH_ALARM_ACTIVITY).setPackage(context.packageName),
+                )
+            }
         }
     }
 
@@ -129,6 +143,11 @@ class AlarmSoundAndVibrateService : Service() {
     private val serviceScope by lazy {
         CoroutineScope(
             SupervisorJob() + Dispatchers.Main + crashReporter.coroutineExceptionHandler("AlarmSoundAndVibrateService"),
+        )
+    }
+    private val dismissSyncScope by lazy {
+        CoroutineScope(
+            SupervisorJob() + Dispatchers.IO + crashReporter.coroutineExceptionHandler("AlarmDismissSync"),
         )
     }
 
@@ -168,24 +187,17 @@ class AlarmSoundAndVibrateService : Service() {
 
                 ensureForeground(eventTitle, uniqueId, eventId, startTime, meetingUrl, eventLocation, eventEndTime)
 
+                val prefs =
+                    crashReporter.runOrReport<RawAppPreferences?>(
+                        "AlarmSoundAndVibrateService: failed to read preferences",
+                        fallback = null,
+                    ) {
+                        runBlocking { AppPreferencesRepositoryImpl(applicationContext).observeAllPreferences().first() }
+                    }
                 val vibrateOnly =
-                    crashReporter.runOrReport(
-                        "AlarmSoundAndVibrateService: failed to read vibrate-only",
-                        fallback = false,
-                    ) {
-                        runBlocking { AppPreferencesRepositoryImpl(applicationContext).getVibrateOnly().first() }
-                    }
-
-                val autoDismissMinutes =
-                    crashReporter.runOrReport(
-                        "AlarmSoundAndVibrateService: failed to read auto dismiss",
-                        fallback = 10,
-                    ) {
-                        runBlocking {
-                            AppPreferencesRepositoryImpl(applicationContext)
-                                .getAutoDismissMinutes().first()
-                        }
-                    }
+                    (prefs?.vibrateOnly == true) ||
+                        (prefs?.vibrateOnlyEventIds?.contains(uniqueId.toString()) == true)
+                val autoDismissMinutes = prefs?.autoDismissMinutes ?: 10
 
                 autoDismissJob?.cancel()
                 autoDismissJob =
@@ -196,7 +208,7 @@ class AlarmSoundAndVibrateService : Service() {
                                 "Auto-dismissing alarm after $autoDismissMinutes minutes."
                         }
                         sendBroadcast(
-                            Intent(ACTION_FINISH_ALARM_ACTIVITY),
+                            Intent(ACTION_FINISH_ALARM_ACTIVITY).setPackage(packageName),
                         )
                         stopAlarm(
                             applicationContext,
@@ -219,17 +231,7 @@ class AlarmSoundAndVibrateService : Service() {
                 )
 
                 if (!vibrateOnly) {
-                    val customRingtoneUriStr =
-                        crashReporter.runOrReport(
-                            "AlarmSoundAndVibrateService: failed to read custom ringtone",
-                            fallback = null,
-                        ) {
-                            runBlocking {
-                                AppPreferencesRepositoryImpl(applicationContext).getCustomRingtoneUri().first()
-                            }
-                        }
-
-                    val customUri = customRingtoneUriStr?.toUri()
+                    val customUri = prefs?.customRingtoneUri?.toUri()
 
                     val candidateUris =
                         listOfNotNull(
@@ -273,9 +275,9 @@ class AlarmSoundAndVibrateService : Service() {
                             }
                         }
                         try {
+                            applyAlarmSoundOptions(eventTitle, prefs)
                             ringtone?.play()
                             logcat { "AlarmSoundAndVibrateService: Ringtone iniciado. Uri usada: $usedUri" }
-                            applyAlarmSoundOptions(eventTitle)
                         } catch (e: Exception) {
                             // The alarm is now vibration-only: make it visible in production.
                             crashReporter.recordNonFatal(
@@ -306,14 +308,16 @@ class AlarmSoundAndVibrateService : Service() {
                     )
                 }
 
-                // Sync with Wear/Phone if this was a local action
+                // Sync with Wear/Phone on a detached IO scope so stopSelf()/onDestroy()
+                // does not cancel the DataClient write mid-flight.
                 if (source != "WEAR_SYNC" && source != "PHONE_SYNC") {
-                    serviceScope.launch {
+                    dismissSyncScope.launch {
                         wearMessagingHelper.sendDismissAlarm(uniqueId)
                     }
                 }
 
-                ensureForeground(null)
+                ensureForegroundStopping()
+                sendBroadcast(Intent(ACTION_FINISH_ALARM_ACTIVITY).setPackage(packageName))
                 stopAndReleaseResources()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -325,6 +329,36 @@ class AlarmSoundAndVibrateService : Service() {
         }
 
         return START_NOT_STICKY
+    }
+
+    private fun ensureForegroundStopping() {
+        val nm = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+        val channel =
+            NotificationChannel(
+                NOTIFICATION_CHANNEL_ID,
+                getString(R.string.event_alarm),
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
+            }
+        nm.createNotificationChannel(channel)
+        val notification =
+            NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_k_monochrome)
+                .setContentTitle(getString(R.string.event_alarm))
+                .setSilent(true)
+                .build()
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(NOTIFICATION_ID, notification, foregroundServiceType())
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+        } catch (e: Exception) {
+            crashReporter.recordNonFatal(e, "AlarmSoundAndVibrateService: failed to start foreground on stop")
+        }
     }
 
     private fun ensureForeground(
@@ -405,12 +439,14 @@ class AlarmSoundAndVibrateService : Service() {
             )
 
         val stopIntent =
-            Intent(this, AlarmSoundAndVibrateService::class.java)
-                .apply { action = ACTION_STOP_ALARM }
+            Intent(this, AlarmSoundAndVibrateService::class.java).apply {
+                action = ACTION_STOP_ALARM
+                putExtra(EXTRA_UNIQUE_ID, uniqueId)
+            }
         val stopPendingIntent =
             PendingIntent.getService(
                 this,
-                0,
+                uniqueId,
                 stopIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
@@ -513,17 +549,12 @@ class AlarmSoundAndVibrateService : Service() {
         }
 
     /** Escalating volume and the spoken announcement: both start the ringtone quietly. */
-    private fun applyAlarmSoundOptions(eventTitle: String?) {
-        val preferences = AppPreferencesRepositoryImpl(applicationContext)
-        val escalatingVolume =
-            crashReporter.runOrReport("AlarmSoundAndVibrateService: failed to read escalating volume", false) {
-                runBlocking { preferences.isEscalatingVolumeEnabled().first() }
-            }
-        val announceEvent =
-            !eventTitle.isNullOrBlank() &&
-                crashReporter.runOrReport("AlarmSoundAndVibrateService: failed to read announce event", false) {
-                    runBlocking { preferences.isAnnounceEventEnabled().first() }
-                }
+    private fun applyAlarmSoundOptions(
+        eventTitle: String?,
+        prefs: RawAppPreferences?,
+    ) {
+        val escalatingVolume = prefs?.isEscalatingVolumeEnabled == true
+        val announceEvent = !eventTitle.isNullOrBlank() && prefs?.isAnnounceEventEnabled == true
         if (!escalatingVolume && !announceEvent) return
 
         setRingtoneVolume(alarmInitialVolume(escalatingVolume, announceEvent))

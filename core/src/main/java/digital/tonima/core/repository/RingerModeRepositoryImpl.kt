@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import javax.inject.Inject
+import javax.inject.Singleton
 
 enum class AudioWarningState {
     NORMAL,
@@ -23,6 +24,7 @@ enum class AudioWarningState {
 /**
  * Repositório para observar e expor o estado do modo de som do dispositivo em tempo real.
  */
+@Singleton
 @BindType(installIn = BindType.Component.SINGLETON, to = RingerModeRepository::class)
 class RingerModeRepositoryImpl
     @Inject
@@ -30,6 +32,9 @@ class RingerModeRepositoryImpl
         @ApplicationContext private val context: Context,
     ) : RingerModeRepository {
         private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+        @Volatile
+        private var isObserving = false
 
         private val _ringerMode = MutableStateFlow(getCurrentRingerMode())
         override val ringerMode: StateFlow<AudioWarningState> = _ringerMode.asStateFlow()
@@ -68,7 +73,9 @@ class RingerModeRepositoryImpl
         /**
          * Inicia a observação das alterações do modo de som.
          */
+        @Synchronized
         override fun startObserving() {
+            if (isObserving) return
             val filter =
                 IntentFilter().apply {
                     addAction(AudioManager.RINGER_MODE_CHANGED_ACTION)
@@ -80,13 +87,17 @@ class RingerModeRepositoryImpl
                 @Suppress("UnspecifiedRegisterReceiverFlag")
                 context.registerReceiver(ringerModeReceiver, filter)
             }
+            isObserving = true
         }
 
         /**
          * Para a observação para evitar fugas de memória.
          */
+        @Synchronized
         override fun stopObserving() {
+            if (!isObserving) return
             context.unregisterReceiver(ringerModeReceiver)
+            isObserving = false
         }
 
         private fun getCurrentRingerMode(): AudioWarningState {
