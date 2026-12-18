@@ -29,4 +29,6 @@ sealed class AlarmIntent {
     data class UpdateCodeInput(val value: String) : AlarmIntent()
 
     data class SubmitTagOrCode(val code: String) : AlarmIntent()
+
+    data class ToggleChecklistItem(val itemId: Long, val isChecked: Boolean) : AlarmIntent()
 }

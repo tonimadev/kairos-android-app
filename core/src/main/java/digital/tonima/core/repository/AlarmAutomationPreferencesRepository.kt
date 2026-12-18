@@ -34,4 +34,24 @@ interface AlarmAutomationPreferencesRepository {
     fun getChallengeTargetCode(): Flow<String?>
 
     suspend fun setChallengeTargetCode(code: String?)
+
+    fun isLiveCountdownEnabled(): Flow<Boolean>
+
+    suspend fun setLiveCountdownEnabled(enabled: Boolean)
+
+    fun isMeetingEndGuardEnabled(): Flow<Boolean>
+
+    suspend fun setMeetingEndGuardEnabled(enabled: Boolean)
+
+    fun getMeetingEndGuardMinutes(): Flow<Int>
+
+    suspend fun setMeetingEndGuardMinutes(minutes: Int)
+
+    fun isWearWristOnlyAlarmEnabled(): Flow<Boolean>
+
+    suspend fun setWearWristOnlyAlarmEnabled(enabled: Boolean)
+
+    fun isAutomationIntentsEnabled(): Flow<Boolean>
+
+    suspend fun setAutomationIntentsEnabled(enabled: Boolean)
 }

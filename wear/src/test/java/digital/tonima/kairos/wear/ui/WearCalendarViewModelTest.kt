@@ -155,6 +155,26 @@ class WearCalendarViewModelTest {
 
         override suspend fun setChallengeTargetCode(code: String?) = Unit
 
+        override fun isLiveCountdownEnabled(): Flow<Boolean> = flowOf(false)
+
+        override suspend fun setLiveCountdownEnabled(enabled: Boolean) = Unit
+
+        override fun isMeetingEndGuardEnabled(): Flow<Boolean> = flowOf(false)
+
+        override suspend fun setMeetingEndGuardEnabled(enabled: Boolean) = Unit
+
+        override fun getMeetingEndGuardMinutes(): Flow<Int> = flowOf(5)
+
+        override suspend fun setMeetingEndGuardMinutes(minutes: Int) = Unit
+
+        override fun isWearWristOnlyAlarmEnabled(): Flow<Boolean> = flowOf(false)
+
+        override suspend fun setWearWristOnlyAlarmEnabled(enabled: Boolean) = Unit
+
+        override fun isAutomationIntentsEnabled(): Flow<Boolean> = flowOf(false)
+
+        override suspend fun setAutomationIntentsEnabled(enabled: Boolean) = Unit
+
         override fun getVibrateOnlyEventIds(): Flow<Set<String>> = vibrateOnlyEventIds
 
         override suspend fun setVibrateOnlyEventIds(ids: Set<String>) {

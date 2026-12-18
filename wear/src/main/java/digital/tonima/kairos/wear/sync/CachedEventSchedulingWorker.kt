@@ -10,6 +10,7 @@ import digital.tonima.core.analytics.CrashReporter
 import digital.tonima.core.repository.AppPreferencesRepository
 import digital.tonima.core.service.EventAlarmScheduler
 import digital.tonima.kairos.core.model.Event
+import digital.tonima.kairos.wear.service.WearOngoingCountdownHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.firstOrNull
 import logcat.LogPriority
@@ -105,6 +106,14 @@ class CachedEventSchedulingWorker
                     }
                 }
                 rememberScheduled(toSchedule, events, now)
+                val liveCountdownEnabled =
+                    appPreferencesRepository.isLiveCountdownEnabled().firstOrNull() ?: false
+                WearOngoingCountdownHelper.update(
+                    context = applicationContext,
+                    enabled = liveCountdownEnabled,
+                    nextEvent = toSchedule.firstOrNull { !it.isAllDay && it.startTime > now },
+                    nowMillis = now,
+                )
                 Result.success()
             } catch (e: CancellationException) {
                 throw e

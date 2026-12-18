@@ -74,4 +74,16 @@ sealed class SettingsIntent : BaseIntent {
     data class UpdateChallengeDifficulty(val difficulty: ChallengeDifficulty) : SettingsIntent()
 
     data class UpdateChallengeTargetCode(val code: String?) : SettingsIntent()
+
+    data class ToggleLiveCountdown(val enabled: Boolean) : SettingsIntent()
+
+    data class ToggleMeetingEndGuard(val enabled: Boolean) : SettingsIntent()
+
+    data class ToggleWearWristOnlyAlarm(val enabled: Boolean) : SettingsIntent()
+
+    data class ToggleAutomationIntents(val enabled: Boolean) : SettingsIntent()
+
+    data class ExportBackupToUri(val uriString: String) : SettingsIntent()
+
+    data class ImportBackupFromUri(val uriString: String) : SettingsIntent()
 }

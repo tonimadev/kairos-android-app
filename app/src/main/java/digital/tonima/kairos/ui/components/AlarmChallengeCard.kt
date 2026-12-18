@@ -2,12 +2,14 @@ package digital.tonima.kairos.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -18,10 +20,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import digital.tonima.core.viewmodel.AlarmUiState
 import digital.tonima.kairos.core.R
 import digital.tonima.kairos.core.model.AlarmChallengeType
+import digital.tonima.kairos.core.model.ChecklistItem
 
 @Composable
 fun AlarmChallengeCard(
@@ -137,6 +141,57 @@ fun AlarmChallengeCard(
                     }
                 }
                 AlarmChallengeType.NONE -> Unit
+            }
+        }
+    }
+}
+
+@Composable
+fun AlarmChecklistCard(
+    items: List<ChecklistItem>,
+    onToggleItem: (Long, Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (items.isEmpty()) return
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.alarm_checklist_title),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            items.forEach { item ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        checked = item.isChecked,
+                        onCheckedChange = { onToggleItem(item.id, it) },
+                    )
+                    Text(
+                        text = item.text,
+                        style =
+                            MaterialTheme.typography.bodyMedium.copy(
+                                textDecoration =
+                                    if (item.isChecked) {
+                                        TextDecoration.LineThrough
+                                    } else {
+                                        TextDecoration.None
+                                    },
+                            ),
+                    )
+                }
             }
         }
     }

@@ -2,6 +2,7 @@ package digital.tonima.core.viewmodel
 
 import digital.tonima.kairos.core.model.AlarmChallengeType
 import digital.tonima.kairos.core.model.ChallengeDifficulty
+import digital.tonima.kairos.core.model.ChecklistItem
 
 data class AlarmUiState(
     val eventTitle: String = "",
@@ -22,6 +23,7 @@ data class AlarmUiState(
     val codeInput: String = "",
     val codeError: Boolean = false,
     val challengeSolved: Boolean = true,
+    val checklistItems: List<ChecklistItem> = emptyList(),
     val sideEffects: List<AlarmSideEffect> = emptyList(),
 ) {
     val hasMeetingUrl: Boolean get() = !meetingUrl.isNullOrEmpty()

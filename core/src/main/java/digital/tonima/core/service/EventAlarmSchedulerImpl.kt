@@ -12,6 +12,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import digital.tonima.core.receiver.AlarmReceiver
 import digital.tonima.core.receiver.AlarmReceiver.Companion.ACTION_ALARM_TRIGGERED
 import digital.tonima.core.receiver.AlarmReceiver.Companion.ACTION_CASCADE_PRE_ALERT
+import digital.tonima.core.receiver.AlarmReceiver.Companion.ACTION_MEETING_END_GUARD
 import digital.tonima.core.receiver.AlarmReceiver.Companion.EXTRA_CHALLENGE_TYPE
 import digital.tonima.core.receiver.AlarmReceiver.Companion.EXTRA_EVENT_ID
 import digital.tonima.core.receiver.AlarmReceiver.Companion.EXTRA_EVENT_START_TIME
@@ -186,6 +187,12 @@ class EventAlarmSchedulerImpl
                     cascadeOffsets = prefs?.cascadeOffsetsMinutes.orEmpty(),
                     pauseUntilEpochMillis = prefs?.pauseUntilEpochMillis,
                 )
+                scheduleMeetingEndGuard(
+                    event = event,
+                    enabled = prefs?.isMeetingEndGuardEnabled == true,
+                    guardMinutes = prefs?.meetingEndGuardMinutes ?: DEFAULT_END_GUARD_MINUTES,
+                    pauseUntilEpochMillis = prefs?.pauseUntilEpochMillis,
+                )
             } catch (e: SecurityException) {
                 logcat {
                     "ERROR: Could not schedule alarm for event ${event.title}: ${e.message}"
@@ -334,8 +341,64 @@ class EventAlarmSchedulerImpl
                 )
             alarmManager.cancel(snoozePendingIntent)
             cancelCascadePreAlerts(event)
+            cancelMeetingEndGuard(event)
             forgetScheduled(event)
         }
+
+        private fun scheduleMeetingEndGuard(
+            event: Event,
+            enabled: Boolean,
+            guardMinutes: Int,
+            pauseUntilEpochMillis: Long?,
+        ) {
+            cancelMeetingEndGuard(event)
+            if (!enabled || event.isAllDay || event.endTime <= event.startTime) return
+            val guardTime = event.endTime - java.util.concurrent.TimeUnit.MINUTES.toMillis(guardMinutes.toLong())
+            if (guardTime <= event.startTime ||
+                guardTime <= clock.millis() ||
+                isAlarmPausedAt(pauseUntilEpochMillis, guardTime)
+            ) {
+                return
+            }
+            val intent =
+                Intent(context, AlarmReceiver::class.java).apply {
+                    action = ACTION_MEETING_END_GUARD
+                    data = endGuardUri(event.uniqueIntentId)
+                    putExtra(EXTRA_EVENT_TITLE, event.title)
+                    putExtra(EXTRA_UNIQUE_ID, event.uniqueIntentId)
+                    putExtra(EXTRA_STAGE_MINUTES, guardMinutes.toLong())
+                }
+            val pendingIntent =
+                PendingIntent.getBroadcast(
+                    context,
+                    event.uniqueIntentId xor END_GUARD_REQUEST_MASK,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+            try {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, guardTime, pendingIntent)
+            } catch (e: SecurityException) {
+                logcat { "Cannot schedule meeting end guard for ${event.title}: ${e.message}" }
+            }
+        }
+
+        private fun cancelMeetingEndGuard(event: Event) {
+            val intent =
+                Intent(context, AlarmReceiver::class.java).apply {
+                    action = ACTION_MEETING_END_GUARD
+                    data = endGuardUri(event.uniqueIntentId)
+                }
+            val pendingIntent =
+                PendingIntent.getBroadcast(
+                    context,
+                    event.uniqueIntentId xor END_GUARD_REQUEST_MASK,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+            alarmManager.cancel(pendingIntent)
+        }
+
+        private fun endGuardUri(uniqueId: Int) = "kairos://endguard/$uniqueId".toUri()
 
         private fun scheduleCascadePreAlerts(
             event: Event,
@@ -476,5 +539,7 @@ class EventAlarmSchedulerImpl
             const val SCHEDULED_ALARMS_PREFS = "scheduled_event_alarms"
             const val KEY_SCHEDULED = "scheduled"
             const val KEY_CASCADE_PREFIX = "cascade_"
+            const val END_GUARD_REQUEST_MASK = 0x4E44
+            const val DEFAULT_END_GUARD_MINUTES = 5
         }
     }

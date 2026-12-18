@@ -30,6 +30,7 @@ data class EventActions(
     ) -> Unit = { _, _, _, _, _, _, _ -> },
     val onDismissCreateEvent: () -> Unit = {},
     val onInsightsPeriodChange: (InsightsPeriod) -> Unit = {},
+    val onChecklistClick: ((EventUiModel) -> Unit)? = null,
 )
 
 data class SettingsActions(
@@ -64,6 +65,12 @@ data class SettingsActions(
     val onChallengeTypeChanged: (AlarmChallengeType) -> Unit = {},
     val onChallengeDifficultyChanged: (ChallengeDifficulty) -> Unit = {},
     val onChallengeTargetCodeChanged: (String?) -> Unit = {},
+    val onLiveCountdownToggle: (Boolean) -> Unit = {},
+    val onMeetingEndGuardToggle: (Boolean) -> Unit = {},
+    val onWearWristOnlyToggle: (Boolean) -> Unit = {},
+    val onAutomationIntentsToggle: (Boolean) -> Unit = {},
+    val onExportBackup: (String) -> Unit = {},
+    val onImportBackup: (String) -> Unit = {},
 )
 
 data class AiActions(

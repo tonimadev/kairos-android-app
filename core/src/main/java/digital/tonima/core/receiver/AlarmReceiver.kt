@@ -53,6 +53,7 @@ class AlarmReceiver : BroadcastReceiver() {
         const val ACTION_OPEN_MAP = "digital.tonima.core.ACTION_OPEN_MAP"
         const val ACTION_FOCUS_END = "digital.tonima.core.ACTION_FOCUS_END"
         const val ACTION_CASCADE_PRE_ALERT = "digital.tonima.core.ACTION_CASCADE_PRE_ALERT"
+        const val ACTION_MEETING_END_GUARD = "digital.tonima.core.ACTION_MEETING_END_GUARD"
         const val EXTRA_STAGE_MINUTES = "EXTRA_STAGE_MINUTES"
         const val EXTRA_RULE_VIBRATE_ONLY = "EXTRA_RULE_VIBRATE_ONLY"
         const val EXTRA_RULE_FORCE_RING = "EXTRA_RULE_FORCE_RING"
@@ -94,6 +95,7 @@ class AlarmReceiver : BroadcastReceiver() {
             ACTION_OPEN_MAP -> handleOpenMap(context, intent)
             ACTION_FOCUS_END -> handleFocusEnd(context)
             ACTION_CASCADE_PRE_ALERT -> handleCascadePreAlert(context, intent)
+            ACTION_MEETING_END_GUARD -> handleMeetingEndGuard(context, intent)
             ACTION_ALARM_TRIGGERED -> handleAlarmTriggered(context, intent)
             else -> return
         }
@@ -488,6 +490,54 @@ class AlarmReceiver : BroadcastReceiver() {
                         .apply { if (contentIntent != null) setContentIntent(contentIntent) }
                         .build()
                 nm.notify((uniqueId xor stageMinutes.toInt()), notification)
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+
+    private fun handleMeetingEndGuard(
+        context: Context,
+        intent: Intent,
+    ) {
+        val eventTitle =
+            intent.getStringExtra(EXTRA_EVENT_TITLE) ?: context.getString(R.string.upcoming_event)
+        val uniqueId = intent.getIntExtra(EXTRA_UNIQUE_ID, System.currentTimeMillis().toInt())
+        val minutesLeft = intent.getLongExtra(EXTRA_STAGE_MINUTES, 5L)
+        val pendingResult = goAsync()
+        receiverScope.launch {
+            try {
+                val isGloballyEnabled =
+                    crashReporter.runOrReport("AlarmReceiver: end-guard global switch", fallback = true) {
+                        appStatusRepository.isGlobalAlarmEnabled().first()
+                    }
+                val pauseUntil =
+                    crashReporter.runOrReport("AlarmReceiver: end-guard pause", fallback = null) {
+                        appStatusRepository.getPauseUntilEpochMillis().first()
+                    }
+                if (!isGloballyEnabled || isAlarmPausedAt(pauseUntil, System.currentTimeMillis())) {
+                    return@launch
+                }
+                val nm =
+                    context.getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager
+                val channel =
+                    android.app.NotificationChannel(
+                        PRE_ALERT_CHANNEL_ID,
+                        context.getString(R.string.cascade_pre_alert_channel),
+                        android.app.NotificationManager.IMPORTANCE_HIGH,
+                    )
+                nm.createNotificationChannel(channel)
+                val notification =
+                    androidx.core.app.NotificationCompat.Builder(context, PRE_ALERT_CHANNEL_ID)
+                        .setSmallIcon(R.drawable.ic_k_monochrome)
+                        .setContentTitle(
+                            context.getString(R.string.meeting_end_guard_notification_title, minutesLeft.toInt()),
+                        )
+                        .setContentText(eventTitle)
+                        .setAutoCancel(true)
+                        .setPriority(androidx.core.app.NotificationCompat.PRIORITY_HIGH)
+                        .build()
+                nm.notify((uniqueId xor 0x4E44), notification)
             } finally {
                 pendingResult.finish()
             }

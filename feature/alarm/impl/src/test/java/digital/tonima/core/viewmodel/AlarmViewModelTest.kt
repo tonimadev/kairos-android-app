@@ -2,7 +2,9 @@ package digital.tonima.core.viewmodel
 
 import digital.tonima.core.analytics.Analytics
 import digital.tonima.core.data.usecases.AppPreferences
+import digital.tonima.core.data.usecases.GetEventChecklistUseCase
 import digital.tonima.core.data.usecases.ObserveAppPreferencesUseCase
+import digital.tonima.core.data.usecases.ToggleChecklistItemUseCase
 import digital.tonima.core.sync.WearMessagingHelper
 import digital.tonima.core.viewmodel.AlarmIntent.Init
 import digital.tonima.core.viewmodel.AlarmSideEffect.SendSnoozeBroadcast
@@ -35,6 +37,8 @@ class AlarmViewModelTest {
     private val mockAnalytics: Analytics = mockk(relaxed = true)
     private val mockWearMessagingHelper: WearMessagingHelper = mockk(relaxed = true)
     private val mockObserveAppPreferences: ObserveAppPreferencesUseCase = mockk()
+    private val mockGetEventChecklist: GetEventChecklistUseCase = mockk(relaxed = true)
+    private val mockToggleChecklistItem: ToggleChecklistItemUseCase = mockk(relaxed = true)
     private val prefsFlow = MutableStateFlow(mockk<AppPreferences>(relaxed = true))
 
     private lateinit var viewModel: AlarmViewModel
@@ -46,7 +50,14 @@ class AlarmViewModelTest {
         every { prefsFlow.value.challengeDifficulty } returns ChallengeDifficulty.EASY
         every { prefsFlow.value.challengeTargetCode } returns null
         every { mockObserveAppPreferences() } returns prefsFlow
-        viewModel = AlarmViewModel(mockAnalytics, mockWearMessagingHelper, mockObserveAppPreferences)
+        viewModel =
+            AlarmViewModel(
+                mockAnalytics,
+                mockWearMessagingHelper,
+                mockObserveAppPreferences,
+                mockGetEventChecklist,
+                mockToggleChecklistItem,
+            )
     }
 
     @After

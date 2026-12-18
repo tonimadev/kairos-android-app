@@ -57,6 +57,7 @@ import digital.tonima.kairos.core.ads.components.AdBannerView
 import digital.tonima.kairos.core.model.AlarmChallengeType
 import digital.tonima.kairos.core.ui.theme.KairosTheme
 import digital.tonima.kairos.ui.components.AlarmChallengeCard
+import digital.tonima.kairos.ui.components.AlarmChecklistCard
 import kotlinx.coroutines.launch
 import logcat.logcat
 import javax.inject.Inject
@@ -246,6 +247,14 @@ class AlarmActivity : ComponentActivity() {
                                 }
                                 Spacer(modifier = Modifier.height(16.dp))
                             }
+
+                            AlarmChecklistCard(
+                                items = uiState.checklistItems,
+                                onToggleItem = { id, checked ->
+                                    viewModel.handleIntent(AlarmIntent.ToggleChecklistItem(id, checked))
+                                },
+                            )
+                            Spacer(modifier = Modifier.height(12.dp))
 
                             AlarmChallengeCard(
                                 uiState = uiState,

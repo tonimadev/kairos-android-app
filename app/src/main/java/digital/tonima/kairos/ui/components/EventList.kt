@@ -43,6 +43,7 @@ import digital.tonima.kairos.core.ads.components.rememberNativeAds
 import digital.tonima.kairos.core.ads.components.rememberRewardedAd
 import digital.tonima.kairos.core.model.isAlarmPausedAt
 import digital.tonima.kairos.core.ui.theme.Dimensions
+import digital.tonima.kairos.ui.viewmodel.OfflineBriefingUiState
 import java.time.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -58,6 +59,9 @@ fun EventList(
     isProUser: Boolean = true,
     compactHeader: Boolean = false,
     settingsActions: SettingsActions? = null,
+    offlineBriefingState: OfflineBriefingUiState? = null,
+    onGenerateOfflineBriefing: () -> Unit = {},
+    onSpeakOfflineBriefing: () -> Unit = {},
 ) {
     val today = LocalDate.now().toEpochDay()
 
@@ -206,6 +210,10 @@ fun EventList(
                                 onEventClick = { eventActions.onEventClick(event) },
                                 onJoinMeeting = eventActions.onJoinMeeting,
                                 onCopyMeetingUrl = eventActions.onCopyMeetingUrl,
+                                onChecklistClick =
+                                    eventActions.onChecklistClick?.let { callback ->
+                                        { callback(event) }
+                                    },
                             )
                         }
                         is EventFeedItem.NativeAd -> NativeAdCard(nativeAds[item.index], adLabel)
@@ -232,6 +240,14 @@ fun EventList(
                             isGenerating = aiUiState.isGeneratingBriefing,
                             onGenerateClick = aiActions.onGenerateBriefing,
                             onInteractClick = aiActions.onOpenChat,
+                            modifier = Modifier.padding(bottom = Dimensions.PaddingSmall),
+                        )
+                    }
+                    if (showBriefingCard && offlineBriefingState != null) {
+                        OfflineBriefingCard(
+                            state = offlineBriefingState,
+                            onGenerateClick = onGenerateOfflineBriefing,
+                            onSpeakToggle = onSpeakOfflineBriefing,
                             modifier = Modifier.padding(bottom = Dimensions.PaddingSmall),
                         )
                     }

@@ -1,10 +1,15 @@
 package digital.tonima.core.viewmodel
 
+import android.content.Context
+import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import digital.tonima.core.data.usecases.CheckPermissionsUseCase
+import digital.tonima.core.data.usecases.ExportBackupUseCase
 import digital.tonima.core.data.usecases.HasNotificationListenerAccessUseCase
+import digital.tonima.core.data.usecases.ImportBackupUseCase
 import digital.tonima.core.data.usecases.ObserveAppPreferencesUseCase
 import digital.tonima.core.data.usecases.ObserveRingerModeUseCase
 import digital.tonima.core.data.usecases.UpdateAppPreferenceUseCase
@@ -36,7 +41,10 @@ import digital.tonima.core.viewmodel.SettingsIntent.UpdateAutoDismissMinutes
 import digital.tonima.core.viewmodel.SettingsIntent.UpdateCustomRingtoneUri
 import digital.tonima.core.viewmodel.SettingsIntent.UpdateSnoozeTime
 import digital.tonima.feature.settings.bridge.SettingsNavKey
+import digital.tonima.kairos.core.R
 import digital.tonima.kairos.core.navigation.AppNavigator
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -45,6 +53,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 @HiltViewModel
@@ -56,7 +65,10 @@ class SettingsViewModel
         private val checkPermissionsUseCase: CheckPermissionsUseCase,
         private val observeRingerModeUseCase: ObserveRingerModeUseCase,
         private val hasNotificationListenerAccessUseCase: HasNotificationListenerAccessUseCase,
+        private val exportBackupUseCase: ExportBackupUseCase,
+        private val importBackupUseCase: ImportBackupUseCase,
         private val appNavigator: AppNavigator,
+        @ApplicationContext private val context: Context,
     ) : ViewModel() {
         private val _uiState = MutableStateFlow(SettingsUiState())
         val uiState = _uiState.asStateFlow()
@@ -143,7 +155,74 @@ class SettingsViewModel
                     updateAppPreferenceUseCase.setChallengeDifficulty(intent.difficulty)
                 is SettingsIntent.UpdateChallengeTargetCode ->
                     updateAppPreferenceUseCase.setChallengeTargetCode(intent.code)
+                is SettingsIntent.ToggleLiveCountdown ->
+                    updateAppPreferenceUseCase.setLiveCountdownEnabled(intent.enabled)
+                is SettingsIntent.ToggleMeetingEndGuard ->
+                    updateAppPreferenceUseCase.setMeetingEndGuardEnabled(intent.enabled)
+                is SettingsIntent.ToggleWearWristOnlyAlarm ->
+                    updateAppPreferenceUseCase.setWearWristOnlyAlarmEnabled(intent.enabled)
+                is SettingsIntent.ToggleAutomationIntents ->
+                    updateAppPreferenceUseCase.setAutomationIntentsEnabled(intent.enabled)
+                is SettingsIntent.ExportBackupToUri -> exportBackup(intent.uriString)
+                is SettingsIntent.ImportBackupFromUri -> importBackup(intent.uriString)
                 else -> Unit
+            }
+        }
+
+        private suspend fun exportBackup(uriString: String) {
+            try {
+                val json = exportBackupUseCase()
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uriString.toUri())?.bufferedWriter()?.use {
+                        it.write(json)
+                    } ?: error("Cannot open output stream")
+                }
+                _uiState.update {
+                    it.copy(
+                        effect =
+                            SettingsSideEffect.ShowSnackbar(
+                                UiText.StringResource(R.string.backup_export_success),
+                            ),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update {
+                    it.copy(
+                        effect =
+                            SettingsSideEffect.ShowSnackbar(
+                                UiText.StringResource(R.string.backup_export_error),
+                            ),
+                    )
+                }
+            }
+        }
+
+        private suspend fun importBackup(uriString: String) {
+            try {
+                val raw =
+                    withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uriString.toUri())?.bufferedReader()?.use {
+                            it.readText()
+                        } ?: error("Cannot open input stream")
+                    }
+                val result = importBackupUseCase(raw)
+                val msgRes = if (result.isSuccess) R.string.backup_import_success else R.string.backup_import_error
+                _uiState.update {
+                    it.copy(effect = SettingsSideEffect.ShowSnackbar(UiText.StringResource(msgRes)))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update {
+                    it.copy(
+                        effect =
+                            SettingsSideEffect.ShowSnackbar(
+                                UiText.StringResource(R.string.backup_import_error),
+                            ),
+                    )
+                }
             }
         }
 
@@ -184,6 +263,11 @@ class SettingsViewModel
                         alarmChallengeType = appPrefs.alarmChallengeType,
                         challengeDifficulty = appPrefs.challengeDifficulty,
                         challengeTargetCode = appPrefs.challengeTargetCode,
+                        isLiveCountdownEnabled = appPrefs.isLiveCountdownEnabled,
+                        isMeetingEndGuardEnabled = appPrefs.isMeetingEndGuardEnabled,
+                        meetingEndGuardMinutes = appPrefs.meetingEndGuardMinutes,
+                        isWearWristOnlyAlarmEnabled = appPrefs.isWearWristOnlyAlarmEnabled,
+                        isAutomationIntentsEnabled = appPrefs.isAutomationIntentsEnabled,
                     )
                 }
             }.launchIn(viewModelScope)

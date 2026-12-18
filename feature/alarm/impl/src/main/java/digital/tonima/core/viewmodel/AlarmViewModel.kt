@@ -4,7 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import digital.tonima.core.analytics.Analytics
+import digital.tonima.core.data.usecases.GetEventChecklistUseCase
 import digital.tonima.core.data.usecases.ObserveAppPreferencesUseCase
+import digital.tonima.core.data.usecases.ToggleChecklistItemUseCase
 import digital.tonima.core.sync.WearMessagingHelper
 import digital.tonima.kairos.core.model.AlarmChallengeType
 import digital.tonima.kairos.core.model.ChallengeDifficulty
@@ -26,6 +28,8 @@ class AlarmViewModel
         private val analytics: Analytics,
         private val wearMessagingHelper: WearMessagingHelper,
         private val observeAppPreferencesUseCase: ObserveAppPreferencesUseCase,
+        private val getEventChecklistUseCase: GetEventChecklistUseCase,
+        private val toggleChecklistItemUseCase: ToggleChecklistItemUseCase,
     ) : ViewModel() {
         private val _uiState = MutableStateFlow(AlarmUiState())
         val uiState = _uiState.asStateFlow()
@@ -53,6 +57,7 @@ class AlarmViewModel
                 is AlarmIntent.UpdateCodeInput ->
                     _uiState.update { it.copy(codeInput = intent.value, codeError = false) }
                 is AlarmIntent.SubmitTagOrCode -> onSubmitTagOrCode(intent.code)
+                is AlarmIntent.ToggleChecklistItem -> onToggleChecklistItem(intent.itemId, intent.isChecked)
             }
         }
 
@@ -76,6 +81,12 @@ class AlarmViewModel
                     typeFromIntent ?: prefs?.alarmChallengeType ?: AlarmChallengeType.NONE
                 val difficulty = prefs?.challengeDifficulty ?: ChallengeDifficulty.EASY
                 val expectedCode = prefs?.challengeTargetCode
+                val checklist =
+                    if (intent.eventId > 0L) {
+                        getEventChecklistUseCase(intent.eventId)
+                    } else {
+                        emptyList()
+                    }
 
                 val mathChallenge =
                     if (effectiveType == AlarmChallengeType.MATH) {
@@ -102,8 +113,26 @@ class AlarmViewModel
                         codeInput = "",
                         codeError = false,
                         challengeSolved = effectiveType == AlarmChallengeType.NONE,
+                        checklistItems = checklist,
                     )
                 }
+            }
+        }
+
+        private fun onToggleChecklistItem(
+            itemId: Long,
+            isChecked: Boolean,
+        ) {
+            _uiState.update { state ->
+                state.copy(
+                    checklistItems =
+                        state.checklistItems.map { item ->
+                            if (item.id == itemId) item.copy(isChecked = isChecked) else item
+                        },
+                )
+            }
+            viewModelScope.launch {
+                toggleChecklistItemUseCase(itemId, isChecked)
             }
         }
 

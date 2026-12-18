@@ -1,9 +1,12 @@
 package digital.tonima.core.viewmodel
 
+import android.content.Context
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import digital.tonima.core.data.usecases.AppPreferences
 import digital.tonima.core.data.usecases.CheckPermissionsUseCase
+import digital.tonima.core.data.usecases.ExportBackupUseCase
 import digital.tonima.core.data.usecases.HasNotificationListenerAccessUseCase
+import digital.tonima.core.data.usecases.ImportBackupUseCase
 import digital.tonima.core.data.usecases.ObserveAppPreferencesUseCase
 import digital.tonima.core.data.usecases.ObserveRingerModeUseCase
 import digital.tonima.core.data.usecases.PermissionState
@@ -55,7 +58,10 @@ class SettingsViewModelTest {
     private val mockCheckPermissionsUseCase: CheckPermissionsUseCase = mockk(relaxed = true)
     private val mockObserveRingerModeUseCase: ObserveRingerModeUseCase = mockk(relaxed = true)
     private val mockHasNotificationListenerAccessUseCase: HasNotificationListenerAccessUseCase = mockk()
+    private val mockExportBackupUseCase: ExportBackupUseCase = mockk(relaxed = true)
+    private val mockImportBackupUseCase: ImportBackupUseCase = mockk(relaxed = true)
     private val mockAppNavigator: AppNavigator = mockk(relaxed = true)
+    private val mockContext: Context = mockk(relaxed = true)
 
     private val appPreferencesFlow = MutableStateFlow(defaultAppPreferences())
     private val ringerModeFlow = MutableStateFlow(AudioWarningState.NORMAL)
@@ -86,7 +92,10 @@ class SettingsViewModelTest {
                 mockCheckPermissionsUseCase,
                 mockObserveRingerModeUseCase,
                 mockHasNotificationListenerAccessUseCase,
+                mockExportBackupUseCase,
+                mockImportBackupUseCase,
                 mockAppNavigator,
+                mockContext,
             )
     }
 
@@ -399,5 +408,20 @@ class SettingsViewModelTest {
             viewModel.handleIntent(SettingsIntent.DeleteAlarmRule("r1"))
             advanceUntilIdle()
             coVerify { mockUpdateAppPreferenceUseCase.setAlarmRules(emptyList()) }
+        }
+
+    @Test
+    fun `phase 4 toggles persist live countdown, end guard, wear wrist-only, and automation`() =
+        runTest {
+            viewModel.handleIntent(SettingsIntent.ToggleLiveCountdown(true))
+            viewModel.handleIntent(SettingsIntent.ToggleMeetingEndGuard(true))
+            viewModel.handleIntent(SettingsIntent.ToggleWearWristOnlyAlarm(true))
+            viewModel.handleIntent(SettingsIntent.ToggleAutomationIntents(true))
+            advanceUntilIdle()
+
+            coVerify { mockUpdateAppPreferenceUseCase.setLiveCountdownEnabled(true) }
+            coVerify { mockUpdateAppPreferenceUseCase.setMeetingEndGuardEnabled(true) }
+            coVerify { mockUpdateAppPreferenceUseCase.setWearWristOnlyAlarmEnabled(true) }
+            coVerify { mockUpdateAppPreferenceUseCase.setAutomationIntentsEnabled(true) }
         }
 }
