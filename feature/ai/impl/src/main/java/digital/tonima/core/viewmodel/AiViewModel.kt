@@ -33,12 +33,14 @@ import digital.tonima.core.data.usecases.GetEventsForMonthUseCase
 import digital.tonima.core.data.usecases.RescheduleEventUseCase
 import digital.tonima.core.data.usecases.RescheduleResult
 import digital.tonima.core.data.usecases.ToggleFocusModeUseCase
+import digital.tonima.core.data.usecases.UpdateAppPreferenceUseCase
 import digital.tonima.core.delegates.ProUserProvider
 import digital.tonima.core.viewmodel.AiIntent.AnalyzeSchedule
 import digital.tonima.core.viewmodel.AiIntent.ApprovePendingAction
 import digital.tonima.core.viewmodel.AiIntent.AskAi
 import digital.tonima.core.viewmodel.AiIntent.CategorizeEvent
 import digital.tonima.core.viewmodel.AiIntent.ClearAiResponse
+import digital.tonima.core.viewmodel.AiIntent.ClearVoiceEventData
 import digital.tonima.core.viewmodel.AiIntent.CloseChatDetail
 import digital.tonima.core.viewmodel.AiIntent.CloseChatHistoryScreen
 import digital.tonima.core.viewmodel.AiIntent.ConsumeEffect
@@ -83,6 +85,12 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import logcat.logcat
 import java.time.Instant
 import java.time.LocalDate
@@ -116,6 +124,7 @@ class AiViewModel
         private val createEventUseCase: CreateEventUseCase,
         private val getAvailableCalendarsUseCase: GetAvailableCalendarsUseCase,
         private val rescheduleEventUseCase: RescheduleEventUseCase,
+        private val updateAppPreferenceUseCase: UpdateAppPreferenceUseCase,
         private val appNavigator: AppNavigator,
     ) : ViewModel(), ProUserProvider by proUserProvider {
         private val _uiState = MutableStateFlow(AiUiState())
@@ -124,6 +133,8 @@ class AiViewModel
         val effect = uiState.map { it.effect }.distinctUntilChanged()
 
         private var chatHistoryJob: Job? = null
+        private var askAiJob: Job? = null
+        private var pendingToolCall: PendingToolCall? = null
 
         init {
             observeDailyBriefing()
@@ -139,6 +150,7 @@ class AiViewModel
                     SpeakAiResponse -> speakAiResponse()
                     StopSpeaking -> stopSpeaking()
                     ClearAiResponse -> clearAiResponse()
+                    ClearVoiceEventData -> _uiState.update { it.copy(voiceEventData = null) }
                     OpenChatHistoryScreen -> appNavigator.navigateTo(AiNavKey.ChatHistory)
                     CloseChatHistoryScreen -> {
                         _uiState.update {
@@ -212,73 +224,101 @@ class AiViewModel
                 }.launchIn(viewModelScope)
         }
 
+        override fun onCleared() {
+            super.onCleared()
+            speakTextUseCase.stop()
+        }
+
         private fun askAi(
             question: String?,
             language: String = getDefault().language,
+            depth: Int = 0,
         ) {
-            viewModelScope.launch {
-                var convId = _uiState.value.selectedConversationId
-                if (convId == null) {
-                    convId = createConversationUseCase(question ?: "Nova Conversa")
-                    _uiState.update { it.copy(selectedConversationId = convId) }
-                    observeChatHistory(convId)
+            if (depth == 0 && askAiJob?.isActive == true) return
+            askAiJob =
+                viewModelScope.launch {
+                    runAskAi(question, language, depth)
+                    _uiState.update { it.copy(isAskingAi = false, streamingText = null) }
                 }
+        }
 
-                val currentHistory = getChatHistoryUseCase(convId)
+        private suspend fun runAskAi(
+            question: String?,
+            language: String,
+            depth: Int,
+        ) {
+            var convId = _uiState.value.selectedConversationId
+            if (convId == null) {
+                convId = createConversationUseCase(question ?: "Nova Conversa")
+                _uiState.update { it.copy(selectedConversationId = convId) }
+                observeChatHistory(convId)
+            }
 
-                if (!question.isNullOrBlank()) {
-                    val questionMsg = Text(ChatMessage.Role.USER, question)
-                    insertChatMessageUseCase(convId, questionMsg)
-                }
+            val currentHistory = getChatHistoryUseCase(convId)
 
-                _uiState.update {
-                    it.copy(
-                        isAskingAi = true,
-                        aiResponse = null,
-                        lastAiQuestion = question ?: it.lastAiQuestion,
-                    )
-                }
-                // Note: This still needs a way to get events. For now, we'll fetch them here.
-                // Ideally, the UseCase should handle its own data fetching or we pass it.
-                // In the original, it was using _uiState.value.currentMonth.
-                // Since AiViewModel doesn't track currentMonth, we'll use current date's month.
-                val eventsRecent = getEventsForMonthUseCase(now().atDay(1).toEpochDay())
+            if (!question.isNullOrBlank()) {
+                val questionMsg = Text(ChatMessage.Role.USER, question)
+                insertChatMessageUseCase(convId, questionMsg)
+            }
 
-                var finalResponse: AIAgentResponse = AIAgentResponse.Empty
-                askAiAgentUseCase(
-                    eventsRecent,
-                    question,
-                    language,
-                    getRegisteredAiToolsUseCase(),
-                    currentHistory,
-                ).collect { response ->
-                    finalResponse = response
-                    if (response is AIAgentResponse.Text) {
+            _uiState.update {
+                it.copy(
+                    isAskingAi = true,
+                    aiResponse = null,
+                    lastAiQuestion = question ?: it.lastAiQuestion,
+                )
+            }
+            val eventsRecent = getEventsForMonthUseCase(now().atDay(1).toEpochDay())
+
+            var finalResponse: AIAgentResponse = AIAgentResponse.Empty
+            var pendingFunctionCall: AIAgentResponse.FunctionCall? = null
+            askAiAgentUseCase(
+                eventsRecent,
+                question,
+                language,
+                getRegisteredAiToolsUseCase(),
+                currentHistory,
+            ).collect { response ->
+                finalResponse = response
+                when (response) {
+                    is AIAgentResponse.Text -> {
                         _uiState.update { it.copy(streamingText = response.content) }
                     }
-                }
-
-                when (val agentResponse = finalResponse) {
-                    is AIAgentResponse.Text -> {
-                        val answerMsg = Text(ChatMessage.Role.ASSISTANT, agentResponse.content)
-                        insertChatMessageUseCase(convId, answerMsg)
-                        processAiResponse(agentResponse.content)
-                    }
                     is AIAgentResponse.FunctionCall -> {
-                        val callMsg =
-                            ChatMessage.FunctionCall(
-                                agentResponse.name,
-                                agentResponse.args.toMap(),
-                            )
-                        insertChatMessageUseCase(convId, callMsg)
-                        onAIFunctionCalled(agentResponse.name, agentResponse.args)
+                        if (pendingFunctionCall == null) {
+                            pendingFunctionCall = response
+                        }
                     }
-                    is AIAgentResponse.Error -> {
-                        _uiState.update { it.copy(effect = AIToolError(agentResponse.message)) }
-                    }
-                    is AIAgentResponse.Empty -> Unit
+                    else -> Unit
                 }
-                _uiState.update { it.copy(isAskingAi = false, streamingText = null) }
+            }
+
+            val effectiveResponse = pendingFunctionCall ?: finalResponse
+            when (effectiveResponse) {
+                is AIAgentResponse.Text -> {
+                    val answerMsg = Text(ChatMessage.Role.ASSISTANT, effectiveResponse.content)
+                    insertChatMessageUseCase(convId, answerMsg)
+                    processAiResponse(effectiveResponse.content)
+                }
+                is AIAgentResponse.FunctionCall -> {
+                    val callMsg =
+                        ChatMessage.FunctionCall(
+                            effectiveResponse.name,
+                            effectiveResponse.args.toMap(),
+                        )
+                    insertChatMessageUseCase(convId, callMsg)
+                    onAIFunctionCalled(
+                        convId = convId,
+                        toolName = effectiveResponse.name,
+                        args = effectiveResponse.args,
+                        language = language,
+                        depth = depth,
+                    )
+                }
+                is AIAgentResponse.Error -> {
+                    _uiState.update { it.copy(effect = AIToolError(effectiveResponse.message)) }
+                }
+                is AIAgentResponse.Empty -> Unit
             }
         }
 
@@ -298,33 +338,24 @@ class AiViewModel
             speak(response)
         }
 
-        private fun parseVoiceEventData(jsonStr: String): VoiceEventData? {
-            val title =
-                Regex(
-                    "\"title\":\\s*\"([^\"]+)\"",
-                ).find(jsonStr)?.groupValues?.get(1) ?: return null
-            val description =
-                Regex(
-                    "\"description\":\\s*\"([^\"]+)\"",
-                ).find(jsonStr)?.groupValues?.get(1)
-            val location =
-                Regex(
-                    "\"location\":\\s*\"([^\"]+)\"",
-                ).find(jsonStr)?.groupValues?.get(1)
-            val startTime =
-                Regex(
-                    "\"startTime\":\\s*(\\d+)",
-                ).find(jsonStr)?.groupValues?.get(1)?.toLongOrNull()
-            val endTime =
-                Regex(
-                    "\"endTime\":\\s*(\\d+)",
-                ).find(jsonStr)?.groupValues?.get(1)?.toLongOrNull()
-            val isAllDay =
-                Regex(
-                    "\"isAllDay\":\\s*(true|false)",
-                ).find(jsonStr)?.groupValues?.get(1)?.toBoolean() ?: false
-            return VoiceEventData(title, description, location, startTime, endTime, isAllDay)
-        }
+        private fun parseVoiceEventData(jsonStr: String): VoiceEventData? =
+            try {
+                val startIdx = jsonStr.indexOf('{')
+                val endIdx = jsonStr.lastIndexOf('}')
+                if (startIdx == -1 || endIdx <= startIdx) return null
+                val obj = Json.parseToJsonElement(jsonStr.substring(startIdx, endIdx + 1)).jsonObject
+                val title = obj["title"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: return null
+                VoiceEventData(
+                    title = title,
+                    description = obj["description"]?.jsonPrimitive?.contentOrNull,
+                    location = obj["location"]?.jsonPrimitive?.contentOrNull,
+                    startTime = obj["startTime"]?.jsonPrimitive?.longOrNull,
+                    endTime = obj["endTime"]?.jsonPrimitive?.longOrNull,
+                    isAllDay = obj["isAllDay"]?.jsonPrimitive?.booleanOrNull ?: false,
+                )
+            } catch (_: IllegalArgumentException) {
+                null
+            }
 
         private fun speak(text: String) {
             _uiState.update { it.copy(isSpeaking = true) }
@@ -380,112 +411,114 @@ class AiViewModel
             }
         }
 
-        private fun onAIFunctionCalled(
+        private suspend fun onAIFunctionCalled(
+            convId: Long,
             toolName: String,
             args: Map<String, Any?>,
+            language: String,
+            depth: Int,
         ) {
-            viewModelScope.launch {
-                var convId = _uiState.value.selectedConversationId
-                if (convId == null) {
-                    convId = createConversationUseCase("Nova Conversa")
-                    _uiState.update { it.copy(selectedConversationId = convId) }
-                    observeChatHistory(convId)
-                }
-                when (val result = processAiResponseUseCase(toolName, args)) {
-                    is Success -> {
-                        routeByRiskLevel(result)
-                        val responseMsg =
-                            FunctionResponse(
-                                toolName,
-                                mapOf("status" to "success", "message" to "Intent gerado e processado"),
+            when (val result = processAiResponseUseCase(toolName, args)) {
+                is Success -> {
+                    if (result.tool.riskLevel == RiskLevel.CRITICAL) {
+                        pendingToolCall =
+                            PendingToolCall(
+                                convId = convId,
+                                toolName = toolName,
+                                language = language,
+                                depth = depth,
+                                intent = result.intent,
                             )
-                        insertChatMessageUseCase(convId, responseMsg)
-                        askAi(null)
-                    }
-                    is ToolNotFound -> {
-                        val responseMsg =
-                            FunctionResponse(
-                                toolName,
-                                mapOf("error" to "Tool not found"),
-                            )
-                        insertChatMessageUseCase(convId, responseMsg)
-                        askAi(null)
                         _uiState.update {
                             it.copy(
+                                pendingAIAction = result.intent,
                                 effect =
-                                    AIToolError(
-                                        StringResource(
-                                            ai_agent_tool_not_found,
-                                            listOf(result.toolName),
-                                        ),
+                                    RequireUserConfirmation(
+                                        title = StringResource(R.string.ai_agent_confirmation_title),
+                                        message = formatConfirmationMessage(result.tool, result.intent),
                                     ),
                             )
                         }
+                        return
                     }
-                    is InvalidArguments -> {
-                        val responseMsg =
-                            FunctionResponse(
-                                toolName,
-                                mapOf("error" to "Invalid arguments"),
-                            )
-                        insertChatMessageUseCase(convId, responseMsg)
-                        askAi(null)
-                        _uiState.update {
-                            it.copy(
-                                effect =
-                                    AIToolError(
-                                        StringResource(
-                                            ai_agent_invalid_args,
-                                            listOf(result.toolName),
-                                        ),
-                                    ),
-                            )
-                        }
+                    val toolResponse = routeSafeOrModerate(result)
+                    insertChatMessageUseCase(convId, FunctionResponse(toolName, toolResponse))
+                    if (depth + 1 < MAX_TOOL_CALL_DEPTH) {
+                        runAskAi(null, language, depth + 1)
                     }
                 }
-            }
-        }
-
-        private fun routeByRiskLevel(result: Success) {
-            val tool = result.tool
-            val intent = result.intent
-
-            when (tool.riskLevel) {
-                RiskLevel.SAFE -> handleMappedIntent(intent)
-                RiskLevel.MODERATE -> {
-                    handleMappedIntent(intent)
+                is ToolNotFound -> {
+                    val responseMsg = FunctionResponse(toolName, mapOf("error" to "Tool not found"))
+                    insertChatMessageUseCase(convId, responseMsg)
                     _uiState.update {
                         it.copy(
                             effect =
-                                ShowSnackbar(
+                                AIToolError(
                                     StringResource(
-                                        ai_agent_snackbar_executed,
-                                        listOf(tool.name),
+                                        ai_agent_tool_not_found,
+                                        listOf(result.toolName),
                                     ),
                                 ),
                         )
                     }
+                    if (depth + 1 < MAX_TOOL_CALL_DEPTH) {
+                        runAskAi(null, language, depth + 1)
+                    }
                 }
-                RiskLevel.CRITICAL -> {
+                is InvalidArguments -> {
+                    val responseMsg = FunctionResponse(toolName, mapOf("error" to "Invalid arguments"))
+                    insertChatMessageUseCase(convId, responseMsg)
                     _uiState.update {
                         it.copy(
-                            pendingAIAction = intent,
                             effect =
-                                RequireUserConfirmation(
-                                    title = StringResource(R.string.ai_agent_confirmation_title),
-                                    message = formatConfirmationMessage(tool, intent),
+                                AIToolError(
+                                    StringResource(
+                                        ai_agent_invalid_args,
+                                        listOf(result.toolName),
+                                    ),
                                 ),
                         )
+                    }
+                    if (depth + 1 < MAX_TOOL_CALL_DEPTH) {
+                        runAskAi(null, language, depth + 1)
                     }
                 }
             }
         }
 
-        private fun handleMappedIntent(intent: BaseIntent) {
+        private suspend fun routeSafeOrModerate(result: Success): Map<String, Any?> {
+            val effectBefore = _uiState.value.effect
+            val toolResponse = handleMappedIntent(result.intent)
+            val effectAfter = _uiState.value.effect
+            if (result.tool.riskLevel == RiskLevel.MODERATE &&
+                (effectAfter === effectBefore || effectAfter is ShowSnackbar)
+            ) {
+                _uiState.update {
+                    it.copy(
+                        effect =
+                            ShowSnackbar(
+                                StringResource(
+                                    ai_agent_snackbar_executed,
+                                    listOf(result.tool.name),
+                                ),
+                            ),
+                    )
+                }
+            }
+            return toolResponse
+        }
+
+        private suspend fun handleMappedIntent(intent: BaseIntent): Map<String, Any?> {
             // This handles any BaseIntent generated by the AI agent tools.
-            when (intent) {
-                is NotifyRunningLate -> handleNotifyRunningLate(intent)
-                is ToggleFocusMode -> handleToggleFocusMode(intent)
+            return when (intent) {
+                is NotifyRunningLate -> {
+                    handleNotifyRunningLate(intent)
+                    mapOf("status" to "success", "message" to intent.message)
+                }
+                is ToggleFocusMode -> {
+                    val success = handleToggleFocusMode(intent)
+                    mapOf("status" to if (success) "success" else "error")
+                }
                 is CreateFocusBlock -> handleCreateFocusBlock(intent)
                 is AnalyzeSchedule -> {
                     _uiState.update {
@@ -498,6 +531,7 @@ class AiViewModel
                                 ),
                         )
                     }
+                    mapOf("status" to "success", "timeframe" to intent.timeframe)
                 }
                 is CategorizeEvent -> {
                     _uiState.update {
@@ -510,24 +544,55 @@ class AiViewModel
                                 ),
                         )
                     }
+                    mapOf("status" to "success", "category" to intent.category)
                 }
                 is RescheduleEvent -> handleRescheduleEvent(intent)
                 is EventIntent.CreateEvent -> {
-                    viewModelScope.launch {
-                        val eventId =
-                            createEventUseCase(
-                                calendarId = intent.calendarId,
-                                title = intent.title,
-                                description = intent.description,
-                                location = intent.location,
-                                startTime = intent.startTime,
-                                endTime = intent.endTime,
-                                isAllDay = intent.isAllDay,
-                            )
-                        onCalendarEventCreated(eventId)
+                    val calendars = getAvailableCalendarsUseCase()
+                    val calendarId =
+                        calendars.firstOrNull { it.id == intent.calendarId && it.isWritable }?.id
+                            ?: calendars.firstOrNull { it.isWritable }?.id
+                    if (calendarId == null) {
+                        onCalendarEventCreated(null)
+                        return mapOf("status" to "error", "message" to "No writable calendar available")
+                    }
+                    val eventId =
+                        createEventUseCase(
+                            calendarId = calendarId,
+                            title = intent.title,
+                            description = intent.description,
+                            location = intent.location,
+                            startTime = intent.startTime,
+                            endTime = intent.endTime,
+                            isAllDay = intent.isAllDay,
+                        )
+                    onCalendarEventCreated(eventId)
+                    if (eventId != null) {
+                        mapOf("status" to "success", "eventId" to eventId)
+                    } else {
+                        mapOf("status" to "error", "message" to "Failed to create event")
                     }
                 }
+                is EventIntent.SearchQueryChanged -> {
+                    val events = getEventsForMonthUseCase(now().atDay(1).toEpochDay())
+                    val query = intent.query.trim()
+                    val matches =
+                        events.filter { event ->
+                            query.isEmpty() ||
+                                event.title.contains(query, ignoreCase = true) ||
+                                event.location?.contains(query, ignoreCase = true) == true
+                        }
+                    mapOf(
+                        "status" to "success",
+                        "count" to matches.size,
+                        "events" to
+                            matches.take(10).joinToString("; ") { event ->
+                                "${event.id}: ${event.title} (${event.startTime}-${event.endTime})"
+                            },
+                    )
+                }
                 is ToggleGlobalAlarms -> {
+                    updateAppPreferenceUseCase.setGlobalAlarmEnabled(intent.enabled)
                     _uiState.update {
                         it.copy(
                             effect =
@@ -539,21 +604,45 @@ class AiViewModel
                                 ),
                         )
                     }
+                    mapOf("status" to "success", "enabled" to intent.enabled)
                 }
                 else -> {
                     logcat { "AI Agent generated unhandled intent: ${intent::class.simpleName}" }
+                    mapOf("status" to "unhandled")
                 }
             }
         }
 
         private fun executePendingAction() {
-            val pending = _uiState.value.pendingAIAction ?: return
+            val pending = pendingToolCall
+            val fallbackIntent = _uiState.value.pendingAIAction
+            if (pending == null && fallbackIntent == null) return
+            pendingToolCall = null
             _uiState.update { it.copy(pendingAIAction = null) }
-            handleMappedIntent(pending)
+            viewModelScope.launch {
+                val intent = pending?.intent ?: fallbackIntent ?: return@launch
+                val responseMap = handleMappedIntent(intent)
+                if (pending != null) {
+                    insertChatMessageUseCase(pending.convId, FunctionResponse(pending.toolName, responseMap))
+                    if (pending.depth + 1 < MAX_TOOL_CALL_DEPTH) {
+                        askAi(null, pending.language, pending.depth + 1)
+                    }
+                }
+            }
         }
 
         private fun rejectPendingAction() {
+            val pending = pendingToolCall
+            pendingToolCall = null
             _uiState.update { it.copy(pendingAIAction = null) }
+            if (pending != null) {
+                viewModelScope.launch {
+                    insertChatMessageUseCase(
+                        pending.convId,
+                        FunctionResponse(pending.toolName, mapOf("status" to "rejected_by_user")),
+                    )
+                }
+            }
         }
 
         private fun handleNotifyRunningLate(intent: NotifyRunningLate) {
@@ -570,8 +659,9 @@ class AiViewModel
             }
         }
 
-        private fun handleToggleFocusMode(intent: ToggleFocusMode) {
-            toggleFocusModeUseCase(intent.enabled).onSuccess {
+        private fun handleToggleFocusMode(intent: ToggleFocusMode): Boolean {
+            val result = toggleFocusModeUseCase(intent.enabled)
+            result.onSuccess {
                 val status = if (intent.enabled) "enabled" else "disabled"
                 _uiState.update {
                     it.copy(
@@ -597,9 +687,10 @@ class AiViewModel
                     )
                 }
             }
+            return result.isSuccess
         }
 
-        private fun handleRescheduleEvent(intent: RescheduleEvent) {
+        private suspend fun handleRescheduleEvent(intent: RescheduleEvent): Map<String, Any?> {
             val eventId = intent.eventId.toLongOrNull()
             if (eventId == null) {
                 _uiState.update {
@@ -610,39 +701,46 @@ class AiViewModel
                             ),
                     )
                 }
-                return
+                return mapOf("status" to "error", "message" to "Invalid eventId")
             }
-            viewModelScope.launch {
-                val effect =
-                    when (rescheduleEventUseCase(eventId, intent.newStartTime, intent.newEndTime)) {
-                        RescheduleResult.Success ->
-                            CalendarEventUpdated(StringResource(R.string.ai_agent_event_rescheduled))
-                        RescheduleResult.RecurringNotSupported ->
-                            AIToolError(StringResource(R.string.ai_agent_reschedule_recurring_unsupported))
-                        RescheduleResult.InvalidTime ->
-                            AIToolError(StringResource(R.string.ai_agent_invalid_args, listOf(RESCHEDULE_TOOL_NAME)))
-                        RescheduleResult.Failed ->
-                            AIToolError(StringResource(R.string.ai_agent_reschedule_error))
-                    }
-                _uiState.update { it.copy(effect = effect) }
-            }
+            val result = rescheduleEventUseCase(eventId, intent.newStartTime, intent.newEndTime)
+            val effect =
+                when (result) {
+                    RescheduleResult.Success ->
+                        CalendarEventUpdated(StringResource(R.string.ai_agent_event_rescheduled))
+                    RescheduleResult.RecurringNotSupported ->
+                        AIToolError(StringResource(R.string.ai_agent_reschedule_recurring_unsupported))
+                    RescheduleResult.InvalidTime ->
+                        AIToolError(StringResource(R.string.ai_agent_invalid_args, listOf(RESCHEDULE_TOOL_NAME)))
+                    RescheduleResult.Failed ->
+                        AIToolError(StringResource(R.string.ai_agent_reschedule_error))
+                }
+            _uiState.update { it.copy(effect = effect) }
+            return mapOf("status" to if (result == RescheduleResult.Success) "success" else "error")
         }
 
-        private fun handleCreateFocusBlock(intent: CreateFocusBlock) {
-            viewModelScope.launch {
-                val calendars = getAvailableCalendarsUseCase()
-                val calendarId = calendars.firstOrNull()?.id ?: return@launch
-                val eventId =
-                    createEventUseCase(
-                        calendarId = calendarId,
-                        title = intent.title,
-                        description = "Gerado por AI para Foco",
-                        location = null,
-                        startTime = intent.startTime,
-                        endTime = intent.endTime,
-                        isAllDay = false,
-                    )
-                onCalendarEventCreated(eventId)
+        private suspend fun handleCreateFocusBlock(intent: CreateFocusBlock): Map<String, Any?> {
+            val calendars = getAvailableCalendarsUseCase()
+            val calendarId = calendars.firstOrNull { it.isWritable }?.id
+            if (calendarId == null) {
+                onCalendarEventCreated(null)
+                return mapOf("status" to "error", "message" to "No writable calendar available")
+            }
+            val eventId =
+                createEventUseCase(
+                    calendarId = calendarId,
+                    title = intent.title,
+                    description = "Gerado por AI para Foco",
+                    location = null,
+                    startTime = intent.startTime,
+                    endTime = intent.endTime,
+                    isAllDay = false,
+                )
+            onCalendarEventCreated(eventId)
+            return if (eventId != null) {
+                mapOf("status" to "success", "eventId" to eventId)
+            } else {
+                mapOf("status" to "error", "message" to "Failed to create focus block")
             }
         }
 
@@ -675,7 +773,16 @@ class AiViewModel
                 else -> StringResource(R.string.ai_agent_generic_confirmation, listOf(tool.name))
             }
 
+        private data class PendingToolCall(
+            val convId: Long,
+            val toolName: String,
+            val language: String,
+            val depth: Int,
+            val intent: BaseIntent,
+        )
+
         private companion object {
             const val RESCHEDULE_TOOL_NAME = "reschedule_event"
+            const val MAX_TOOL_CALL_DEPTH = 5
         }
     }

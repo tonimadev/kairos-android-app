@@ -58,7 +58,7 @@ fun EventList(
     compactHeader: Boolean = false,
     settingsActions: SettingsActions? = null,
 ) {
-    val today = remember { LocalDate.now().toEpochDay() }
+    val today = LocalDate.now().toEpochDay()
 
     val allEvents =
         remember(eventsByDate, uiState.selectedDate, uiState.searchQuery) {

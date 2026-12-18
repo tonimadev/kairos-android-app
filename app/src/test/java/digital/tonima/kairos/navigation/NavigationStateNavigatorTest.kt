@@ -48,4 +48,12 @@ class NavigationStateNavigatorTest {
 
         assertEquals(listOf(CalendarNavKey.Main, SettingsNavKey.Root), navigator.backStack.toList())
     }
+
+    @Test
+    fun `consecutive navigateTo with the same key does not push duplicates`() {
+        navigator.navigateTo(SettingsNavKey.Root)
+        navigator.navigateTo(SettingsNavKey.Root)
+
+        assertEquals(listOf(CalendarNavKey.Main, SettingsNavKey.Root), navigator.backStack.toList())
+    }
 }

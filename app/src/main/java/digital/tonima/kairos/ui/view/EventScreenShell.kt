@@ -91,7 +91,11 @@ fun EventScreenShell(
                             Intent.ACTION_VIEW,
                             "https://play.google.com/store/apps/dev?id=6594602823307179845".toUri(),
                         )
-                    context.startActivity(browserIntent)
+                    try {
+                        context.startActivity(browserIntent)
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        // No browser installed
+                    }
                 },
                 onSettingsClick = onSettingsClick,
                 onChatHistoryClick = onChatHistoryClick,
@@ -113,7 +117,11 @@ fun EventScreenShell(
                             context.packageManager
                                 .getLaunchIntentForPackage("com.google.android.calendar")
                         if (intent != null) {
-                            context.startActivity(intent)
+                            try {
+                                context.startActivity(intent)
+                            } catch (_: android.content.ActivityNotFoundException) {
+                                Toast.makeText(context, googleCalendarNotFound, Toast.LENGTH_SHORT).show()
+                            }
                         } else {
                             Toast.makeText(context, googleCalendarNotFound, Toast.LENGTH_SHORT).show()
                         }
@@ -143,7 +151,11 @@ fun EventScreenShell(
                                 context.packageManager
                                     .getLaunchIntentForPackage("com.google.android.calendar")
                             if (intent != null) {
-                                context.startActivity(intent)
+                                try {
+                                    context.startActivity(intent)
+                                } catch (_: android.content.ActivityNotFoundException) {
+                                    Toast.makeText(context, googleCalendarNotFound, Toast.LENGTH_SHORT).show()
+                                }
                             } else {
                                 Toast.makeText(context, googleCalendarNotFound, Toast.LENGTH_SHORT).show()
                             }

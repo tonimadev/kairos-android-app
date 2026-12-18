@@ -19,7 +19,7 @@ class AiRateLimiter
         fun tryAcquire(
             maxCallsPerWindow: Int = AIConfig.MAX_REQUESTS_PER_MINUTE,
             windowMs: Long = WINDOW_MS,
-            now: Long = System.currentTimeMillis(),
+            now: Long = System.nanoTime() / 1_000_000L,
         ): Boolean {
             while (callTimestamps.isNotEmpty() && now - callTimestamps.first() > windowMs) {
                 callTimestamps.removeFirst()

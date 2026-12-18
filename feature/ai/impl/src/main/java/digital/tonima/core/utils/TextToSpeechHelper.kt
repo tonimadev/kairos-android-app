@@ -29,6 +29,8 @@ class TextToSpeechHelper
                 }
             } else if (isInitialized) {
                 speakText(text)
+            } else {
+                notifyDoneAndClear()
             }
         }
 
@@ -39,6 +41,7 @@ class TextToSpeechHelper
                         val result = tts?.setLanguage(Locale.getDefault())
                         if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
                             Log.e("TTS", "Language not supported")
+                            notifyDoneAndClear()
                         } else {
                             isInitialized = true
                             setupUtteranceListener()
@@ -46,6 +49,7 @@ class TextToSpeechHelper
                         }
                     } else {
                         Log.e("TTS", "Initialization failed")
+                        notifyDoneAndClear()
                     }
                 }
         }
@@ -56,28 +60,39 @@ class TextToSpeechHelper
                     override fun onStart(utteranceId: String?) = Unit
 
                     override fun onDone(utteranceId: String?) {
-                        onDoneCallback?.invoke()
+                        notifyDoneAndClear()
                     }
 
                     override fun onError(utteranceId: String?) {
-                        onDoneCallback?.invoke()
+                        notifyDoneAndClear()
                     }
                 },
             )
+        }
+
+        private fun notifyDoneAndClear() {
+            val callback = onDoneCallback
+            onDoneCallback = null
+            callback?.invoke()
         }
 
         private fun speakText(text: String) {
             val cleanedText = text.replace("**", "")
             val params = android.os.Bundle()
             params.putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, "ai_response")
-            tts?.speak(cleanedText, TextToSpeech.QUEUE_FLUSH, params, "ai_response")
+            val status = tts?.speak(cleanedText, TextToSpeech.QUEUE_FLUSH, params, "ai_response")
+            if (status != TextToSpeech.SUCCESS) {
+                notifyDoneAndClear()
+            }
         }
 
         fun stop() {
+            onDoneCallback = null
             tts?.stop()
         }
 
         fun shutdown() {
+            onDoneCallback = null
             tts?.stop()
             tts?.shutdown()
             tts = null

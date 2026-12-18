@@ -28,6 +28,7 @@ import digital.tonima.core.data.usecases.GetEventsForMonthUseCase
 import digital.tonima.core.data.usecases.RescheduleEventUseCase
 import digital.tonima.core.data.usecases.RescheduleResult
 import digital.tonima.core.data.usecases.ToggleFocusModeUseCase
+import digital.tonima.core.data.usecases.UpdateAppPreferenceUseCase
 import digital.tonima.core.database.entity.ConversationEntity
 import digital.tonima.core.delegates.ProUserProvider
 import digital.tonima.feature.ai.bridge.AiNavKey
@@ -97,6 +98,7 @@ class AiViewModelTest {
     private val mockCreateEventUseCase: CreateEventUseCase = mockk(relaxed = true)
     private val mockGetAvailableCalendarsUseCase: GetAvailableCalendarsUseCase = mockk(relaxed = true)
     private val mockRescheduleEventUseCase: RescheduleEventUseCase = mockk()
+    private val mockUpdateAppPreferenceUseCase: UpdateAppPreferenceUseCase = mockk(relaxed = true)
     private val mockAppNavigator: AppNavigator = mockk(relaxed = true)
 
     private val dailyBriefingFlow = MutableStateFlow<String?>(null)
@@ -124,6 +126,8 @@ class AiViewModelTest {
         every { mockObserveConversationsUseCase() } returns conversationsFlow
 
         coEvery { mockCreateConversationUseCase(any()) } returns 1L
+        coEvery { mockGetAvailableCalendarsUseCase() } returns
+            listOf(DeviceCalendar(id = 1L, displayName = "Primary", accountName = "user", isWritable = true))
 
         every { mockObserveChatHistoryUseCase(any()) } returns fakeChatHistoryFlow
         coEvery { mockGetChatHistoryUseCase(any()) } answers { fakeChatHistory.toList() }
@@ -168,6 +172,7 @@ class AiViewModelTest {
             createEventUseCase = mockCreateEventUseCase,
             getAvailableCalendarsUseCase = mockGetAvailableCalendarsUseCase,
             rescheduleEventUseCase = mockRescheduleEventUseCase,
+            updateAppPreferenceUseCase = mockUpdateAppPreferenceUseCase,
             appNavigator = mockAppNavigator,
         )
 
@@ -333,6 +338,11 @@ class AiViewModelTest {
             val effect = viewModel.uiState.value.effect
             assertTrue(effect is AiSideEffect.RequireUserConfirmation)
             assertEquals(createIntent, viewModel.uiState.value.pendingAIAction)
+            assertFalse(
+                fakeChatHistory.any {
+                    it is ChatMessage.FunctionResponse && it.response["status"] == "success"
+                },
+            )
         }
 
     @Test
@@ -365,6 +375,13 @@ class AiViewModelTest {
             assertNull(viewModel.uiState.value.pendingAIAction)
             coVerify { mockCreateEventUseCase(1L, "Meeting", any(), any(), 1000L, 2000L, false) }
             assertTrue(viewModel.uiState.value.effect is AiSideEffect.CalendarEventCreated)
+            assertTrue(
+                fakeChatHistory.any {
+                    it is ChatMessage.FunctionResponse &&
+                        it.name == "create_event" &&
+                        it.response["status"] == "success"
+                },
+            )
         }
 
     @Test

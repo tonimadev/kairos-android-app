@@ -37,12 +37,15 @@ class SuggestFocusBlocksTool
             )
 
         override fun parseArguments(args: Map<String, Any?>): BaseIntent? {
-            val startTime = (args["start_time"] as? Number)?.toLong() ?: return null
-            val endTime = (args["end_time"] as? Number)?.toLong() ?: return null
-
-            return AiIntent.CreateFocusBlock(
-                startTime = startTime,
-                endTime = endTime,
-            )
+            val startTime = (args["start_time"] as? Number)?.toLong()
+            val endTime = (args["end_time"] as? Number)?.toLong()
+            return if (startTime != null && endTime != null && endTime > startTime) {
+                AiIntent.CreateFocusBlock(
+                    startTime = startTime,
+                    endTime = endTime,
+                )
+            } else {
+                null
+            }
         }
     }

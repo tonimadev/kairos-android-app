@@ -103,7 +103,7 @@ fun AiSuggestionsDialog(
                 LazyColumn(
                     verticalArrangement = Arrangement.spacedBy(Dimensions.PaddingSmall),
                 ) {
-                    items(suggestions) { suggestion ->
+                    items(suggestions, key = { it }) { suggestion ->
                         SuggestionItem(
                             text = suggestion,
                             onClick = {

@@ -23,6 +23,7 @@ class NavigationStateNavigator
         val backStack: NavBackStack<FeatureNavKey> = NavBackStack(CalendarNavKey.Main)
 
         override fun navigateTo(key: FeatureNavKey) {
+            if (backStack.lastOrNull() == key) return
             backStack.add(key)
         }
 

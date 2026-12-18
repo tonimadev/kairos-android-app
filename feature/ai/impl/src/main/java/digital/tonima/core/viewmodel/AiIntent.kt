@@ -15,6 +15,8 @@ sealed class AiIntent : BaseIntent {
 
     object ClearAiResponse : AiIntent()
 
+    data object ClearVoiceEventData : AiIntent()
+
     object OpenChatHistoryScreen : AiIntent()
 
     object CloseChatHistoryScreen : AiIntent()

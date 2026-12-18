@@ -26,6 +26,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.windowsizeclass.WindowSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -192,6 +193,12 @@ fun EventScreen(
         onSetAiConfirmationData = { aiConfirmationData = it },
     )
 
+    LaunchedEffect(aiUiState.voiceEventData) {
+        if (aiUiState.voiceEventData != null && !uiState.showCreateEventDialog) {
+            eventViewModel.handleIntent(ShowCreateEventDialog())
+        }
+    }
+
     val settingsActions =
         remember(eventViewModel, settingsViewModel) {
             SettingsActions(
@@ -266,14 +273,26 @@ fun EventScreen(
                             allDay,
                         ),
                     )
+                    aiViewModel.handleIntent(AiIntent.ClearVoiceEventData)
                 },
-                onDismissCreateEvent = { eventViewModel.handleIntent(DismissCreateEventDialog) },
+                onDismissCreateEvent = {
+                    eventViewModel.handleIntent(DismissCreateEventDialog)
+                    aiViewModel.handleIntent(AiIntent.ClearVoiceEventData)
+                },
                 onInsightsPeriodChange = { eventViewModel.handleIntent(ChangeInsightsPeriod(it)) },
             )
         }
 
     val aiActions =
-        remember(aiViewModel, eventViewModel, onSubscriptionRequest) {
+        remember(
+            aiViewModel,
+            eventViewModel,
+            onSubscriptionRequest,
+            aiInstruction,
+            voiceCapturePrompt,
+            newConversationTitle,
+            context,
+        ) {
             AiActions(
                 onGenerateBriefing = { aiViewModel.handleIntent(GenerateDailyBriefing(aiInstruction)) },
                 onUpgradeToPro = { eventViewModel.handleIntent(UpgradeToProIARequest) },
@@ -307,7 +326,16 @@ fun EventScreen(
 
     NavDisplay(
         backStack = navHostViewModel.backStack,
-        onBack = { navHostViewModel.backStack.removeLastOrNull() },
+        onBack = {
+            if (aiUiState.isSpeaking) {
+                aiViewModel.handleIntent(StopSpeaking)
+            }
+            if (navHostViewModel.backStack.lastOrNull() is AiNavKey.ChatDetail) {
+                aiViewModel.handleIntent(CloseChatDetail)
+            } else {
+                navHostViewModel.backStack.removeLastOrNull()
+            }
+        },
         entryProvider =
             entryProvider {
                 entry<CalendarNavKey.Main> {
@@ -373,11 +401,15 @@ fun EventScreen(
                         onBack = { aiViewModel.handleIntent(CloseChatDetail) },
                         onSendMessage = { aiViewModel.handleIntent(AskAi(it, aiInstruction)) },
                         onSpeakToggle = {
-                            launchVoiceCapture(
-                                context,
-                                voiceCapturePrompt,
-                                speechRecognizerLauncher,
-                            )
+                            if (aiUiState.isSpeaking) {
+                                aiViewModel.handleIntent(StopSpeaking)
+                            } else {
+                                launchVoiceCapture(
+                                    context,
+                                    voiceCapturePrompt,
+                                    speechRecognizerLauncher,
+                                )
+                            }
                         },
                     )
                 }

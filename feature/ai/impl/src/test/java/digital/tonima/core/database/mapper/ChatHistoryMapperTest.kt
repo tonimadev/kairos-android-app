@@ -40,12 +40,12 @@ class ChatHistoryMapperTest {
     }
 
     @Test
-    fun `function call numbers and booleans come back as their string form`() {
-        val call = ChatMessage.FunctionCall("toggle_alarms", mapOf("enabled" to true, "minutes" to 15))
+    fun `function call numbers and booleans preserve their primitive types`() {
+        val call = ChatMessage.FunctionCall("toggle_alarms", mapOf("enabled" to true, "minutes" to 15L, "ratio" to 1.5))
 
         val restored = call.toEntity(conversationId = 1L).toChatMessage() as ChatMessage.FunctionCall
 
-        assertEquals(mapOf("enabled" to "true", "minutes" to "15"), restored.args)
+        assertEquals(mapOf("enabled" to true, "minutes" to 15L, "ratio" to 1.5), restored.args)
     }
 
     @Test
