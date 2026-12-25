@@ -440,4 +440,13 @@
     <string name="shortcut_toggle_alarms">切换闹钟</string>
     <string name="shortcut_pause_24h">暂停 24 小时</string>
     <string name="shortcut_offline_briefing">离线简报</string>
+    <string name="ai_agent_dnd_permission_required">需要“勿扰模式”访问权限。请在系统设置中启用。</string>
+    <string name="ai_focus_block_title">专注时间（AI 建议）</string>
+    <string name="ai_focus_block_description">由 AI 助手为专注工作创建</string>
+    <string name="chat_tool_done">操作已完成</string>
+    <string name="chat_image_attached">📎 已附加图片</string>
+    <string name="cd_stop_generation">停止生成</string>
+    <string name="cd_copy_message">复制消息</string>
+    <string name="cd_attach_image">附加图片</string>
+    <string name="cd_remove_attachment">移除附件</string>
 </resources>

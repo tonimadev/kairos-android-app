@@ -1,8 +1,8 @@
 package digital.tonima.core.ai
 
 object AIConfig {
-    const val GEMINI_MODEL = "gemini-3.5-flash-lite"
-    const val GEMINI_NANO_MODEL = "gemini-nano"
+    /** Current efficiency flagship of Firebase AI Logic; no billing required, strong at tool calling. */
+    const val GEMINI_MODEL = "gemini-4-hydrogen"
 
     /** Client-side cap to protect against runaway cost/abuse; independent of any server-side quota. */
     const val MAX_REQUESTS_PER_MINUTE = 10

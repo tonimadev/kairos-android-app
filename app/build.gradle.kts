@@ -201,6 +201,7 @@ dependencies {
 
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
+    debugImplementation(libs.google.firebase.appcheck.debug)
 
     implementation(libs.accompanist.permissions)
     implementation(libs.androidx.activity.compose)
@@ -223,6 +224,8 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.compose.icons.extended)
     implementation(libs.google.firebase.analytics)
+    implementation(libs.google.firebase.appcheck)
+    implementation(libs.google.firebase.appcheck.playintegrity)
     implementation(libs.google.firebase.crashlytics)
     implementation(libs.google.firebase.perf)
     implementation(libs.google.inapp.update)

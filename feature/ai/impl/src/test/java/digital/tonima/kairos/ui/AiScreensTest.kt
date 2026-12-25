@@ -188,4 +188,46 @@ class AiScreensTest {
     // endregion
 
     private fun string(resId: Int) = app.getString(resId)
+
+    @Test
+    fun `stop generation and separate stop-speaking buttons work while active`() {
+        compose.setContent {
+            ChatDetailScreen(
+                messages = listOf(ChatMessage.Text(ChatMessage.Role.ASSISTANT, "Hello")),
+                isAsking = true,
+                isSpeaking = true,
+                onBack = {},
+                onSendMessage = {},
+                onSpeakToggle = { calls += "mic" },
+                onStopGeneration = { calls += "stop_gen" },
+                onStopSpeaking = { calls += "stop_tts" },
+            )
+        }
+
+        compose.onNodeWithContentDescription(string(R.string.cd_stop_generation)).performClick()
+        compose.onNodeWithContentDescription(string(R.string.cd_copy_message)).performClick()
+        compose.onNodeWithContentDescription(string(R.string.cd_attach_image)).assertExists()
+
+        assertEquals(listOf("stop_gen"), calls)
+    }
+
+    @Test
+    fun `speaking with empty input exposes both stop-speaking and mic buttons`() {
+        compose.setContent {
+            ChatDetailScreen(
+                messages = emptyList(),
+                isAsking = false,
+                isSpeaking = true,
+                onBack = {},
+                onSendMessage = {},
+                onSpeakToggle = { calls += "mic" },
+                onStopSpeaking = { calls += "stop_tts" },
+            )
+        }
+
+        compose.onNodeWithContentDescription(string(R.string.cd_stop_speaking)).performClick()
+        compose.onNodeWithContentDescription(string(R.string.cd_voice_capture)).performClick()
+
+        assertEquals(listOf("stop_tts", "mic"), calls)
+    }
 }

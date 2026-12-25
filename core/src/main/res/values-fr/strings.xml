@@ -446,4 +446,13 @@
     <string name="shortcut_toggle_alarms">Basculer les alarmes</string>
     <string name="shortcut_pause_24h">Pause 24h</string>
     <string name="shortcut_offline_briefing">Briefing hors ligne</string>
+    <string name="ai_agent_dnd_permission_required">L\'accès à Ne pas déranger est requis. Activez-le dans les paramètres du système.</string>
+    <string name="ai_focus_block_title">Concentration (suggestion de l\'IA)</string>
+    <string name="ai_focus_block_description">Créé par l\'assistant IA pour un travail concentré</string>
+    <string name="chat_tool_done">Action terminée</string>
+    <string name="chat_image_attached">📎 Image jointe</string>
+    <string name="cd_stop_generation">Arrêter la réponse</string>
+    <string name="cd_copy_message">Copier le message</string>
+    <string name="cd_attach_image">Joindre une image</string>
+    <string name="cd_remove_attachment">Supprimer la pièce jointe</string>
 </resources>

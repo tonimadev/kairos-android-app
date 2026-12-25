@@ -10,6 +10,7 @@ import com.google.firebase.ai.type.Content
 import com.google.firebase.ai.type.FunctionCallPart
 import com.google.firebase.ai.type.FunctionResponsePart
 import com.google.firebase.ai.type.GenerateContentResponse
+import com.google.firebase.ai.type.InlineDataPart
 import com.google.firebase.ai.type.PromptBlockedException
 import com.google.firebase.ai.type.PublicPreviewAPI
 import com.google.firebase.ai.type.QuotaExceededException
@@ -17,6 +18,7 @@ import com.google.firebase.ai.type.RequestTimeoutException
 import digital.tonima.core.ai.AIConfig
 import digital.tonima.core.ai.AITool
 import digital.tonima.core.ai.RiskLevel
+import digital.tonima.core.ai.model.AiAttachment
 import digital.tonima.core.ai.model.ChatMessage
 import io.mockk.coEvery
 import io.mockk.every
@@ -399,5 +401,51 @@ class AiModelRepositoryImplTest {
 
             assertEquals(AiErrorType.UNKNOWN, result.type)
             assertEquals(1, attempts)
+        }
+
+    @Test
+    fun `emits every FunctionCallPart when a chunk contains multiple tool calls`() =
+        runTest {
+            val multiChunk =
+                mockk<GenerateContentResponse> {
+                    every { text } returns null
+                    every { functionCalls } returns
+                        listOf(
+                            FunctionCallPart("search_events", mapOf("query" to JsonPrimitive("gym"))),
+                            FunctionCallPart("pause_alarms", mapOf("hours" to JsonPrimitive(2))),
+                        )
+                }
+            val chat = mockk<Chat> { every { sendMessageStream(any<Content>()) } returns flowOf(multiChunk) }
+            mockChatModel(chat)
+
+            repository.streamAgentResponse("system", emptySet(), emptyList(), "do both").test {
+                val first = awaitItem() as AiModelResult.FunctionCall
+                val second = awaitItem() as AiModelResult.FunctionCall
+                assertEquals("search_events", first.name)
+                assertEquals("pause_alarms", second.name)
+                assertEquals(2L, second.args["hours"])
+                awaitComplete()
+            }
+        }
+
+    @Test
+    fun `includes InlineDataPart in user Content when AiAttachment is provided`() =
+        runTest {
+            val promptSlot = slot<Content>()
+            val chat =
+                mockk<Chat> {
+                    every { sendMessageStream(capture(promptSlot)) } returns flowOf(textChunk("Got it"))
+                }
+            mockChatModel(chat)
+            val attachment = AiAttachment("image/jpeg", byteArrayOf(1, 2, 3))
+
+            repository.streamAgentResponse("system", emptySet(), emptyList(), "scan invite", attachment).test {
+                assertEquals(AiModelResult.Text("Got it"), awaitItem())
+                awaitComplete()
+            }
+
+            val inline = promptSlot.captured.parts.filterIsInstance<InlineDataPart>().single()
+            assertEquals("image/jpeg", inline.mimeType)
+            assertEquals(listOf<Byte>(1, 2, 3), inline.inlineData.toList())
         }
 }

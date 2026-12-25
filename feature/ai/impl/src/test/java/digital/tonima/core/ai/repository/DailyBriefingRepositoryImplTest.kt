@@ -35,11 +35,22 @@ class DailyBriefingRepositoryImplTest {
     @Test
     fun `a saved briefing is read back with its date`() =
         runTest {
-            val date = LocalDate.of(2026, 9, 23)
+            val today = LocalDate.now()
 
-            repository.saveDailyBriefing("Bom dia!", date)
+            repository.saveDailyBriefing("Bom dia!", today)
 
             assertEquals("Bom dia!", repository.getDailyBriefing().first())
-            assertEquals(date, repository.getLastGeneratedDate())
+            assertEquals(today, repository.getLastGeneratedDate())
+        }
+
+    @Test
+    fun `a briefing from a previous day is hidden as stale`() =
+        runTest {
+            val yesterday = LocalDate.now().minusDays(1)
+
+            repository.saveDailyBriefing("Ontem!", yesterday)
+
+            assertNull(repository.getDailyBriefing().first())
+            assertEquals(yesterday, repository.getLastGeneratedDate())
         }
 }

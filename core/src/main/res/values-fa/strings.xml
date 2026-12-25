@@ -437,4 +437,13 @@
     <string name="shortcut_toggle_alarms">تغییر وضعیت زنگ‌ها</string>
     <string name="shortcut_pause_24h">توقف ۲۴ ساعته</string>
     <string name="shortcut_offline_briefing">خلاصه آفلاین</string>
+    <string name="ai_agent_dnd_permission_required">دسترسی به «مزاحم نشوید» لازم است. آن را در تنظیمات سیستم فعال کنید.</string>
+    <string name="ai_focus_block_title">زمان تمرکز (پیشنهاد هوش مصنوعی)</string>
+    <string name="ai_focus_block_description">ساخته‌شده توسط دستیار هوش مصنوعی برای کار با تمرکز</string>
+    <string name="chat_tool_done">اقدام انجام شد</string>
+    <string name="chat_image_attached">📎 تصویر پیوست شد</string>
+    <string name="cd_stop_generation">توقف پاسخ</string>
+    <string name="cd_copy_message">کپی پیام</string>
+    <string name="cd_attach_image">پیوست تصویر</string>
+    <string name="cd_remove_attachment">حذف پیوست</string>
 </resources>

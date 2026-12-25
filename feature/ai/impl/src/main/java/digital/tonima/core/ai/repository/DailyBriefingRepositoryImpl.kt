@@ -29,7 +29,10 @@ class DailyBriefingRepositoryImpl
         override fun getDailyBriefing(): Flow<String?> {
             return context.dataStore.data
                 .map { preferences ->
-                    preferences[PreferencesKeys.DAILY_BRIEFING]
+                    // A briefing from a previous day is stale: hide it so the widget and the card
+                    // offer today's briefing instead of yesterday's text.
+                    val generatedOn = preferences[PreferencesKeys.DAILY_BRIEFING_DATE]
+                    preferences[PreferencesKeys.DAILY_BRIEFING]?.takeIf { generatedOn == LocalDate.now().toEpochDay() }
                 }
         }
 

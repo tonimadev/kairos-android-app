@@ -17,6 +17,7 @@ class TextToSpeechHelper
         private var tts: TextToSpeech? = null
         private var isInitialized = false
         private var onDoneCallback: (() -> Unit)? = null
+        private var pendingText: String? = null
 
         fun speak(
             text: String,
@@ -24,13 +25,16 @@ class TextToSpeechHelper
         ) {
             this.onDoneCallback = onDone
             if (tts == null) {
+                pendingText = text
                 initTts {
-                    speakText(text)
+                    pendingText?.let { speakText(it) }
+                    pendingText = null
                 }
             } else if (isInitialized) {
                 speakText(text)
             } else {
-                notifyDoneAndClear()
+                // The engine is still starting: keep only the latest request and speak it once ready.
+                pendingText = text
             }
         }
 
@@ -41,6 +45,7 @@ class TextToSpeechHelper
                         val result = tts?.setLanguage(Locale.getDefault())
                         if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
                             Log.e("TTS", "Language not supported")
+                            pendingText = null
                             notifyDoneAndClear()
                         } else {
                             isInitialized = true
@@ -49,6 +54,7 @@ class TextToSpeechHelper
                         }
                     } else {
                         Log.e("TTS", "Initialization failed")
+                        pendingText = null
                         notifyDoneAndClear()
                     }
                 }
@@ -77,7 +83,7 @@ class TextToSpeechHelper
         }
 
         private fun speakText(text: String) {
-            val cleanedText = text.replace("**", "")
+            val cleanedText = text.replace(MARKDOWN_SYMBOLS, "")
             val params = android.os.Bundle()
             params.putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, "ai_response")
             val status = tts?.speak(cleanedText, TextToSpeech.QUEUE_FLUSH, params, "ai_response")
@@ -88,14 +94,21 @@ class TextToSpeechHelper
 
         fun stop() {
             onDoneCallback = null
+            pendingText = null
             tts?.stop()
         }
 
         fun shutdown() {
             onDoneCallback = null
+            pendingText = null
             tts?.stop()
             tts?.shutdown()
             tts = null
             isInitialized = false
+        }
+
+        private companion object {
+            // Bold/italic/heading/code markers are noise when read aloud.
+            val MARKDOWN_SYMBOLS = Regex("[*_#`]+")
         }
     }

@@ -444,4 +444,13 @@
     <string name="shortcut_toggle_alarms">अलार्म टॉगल करें</string>
     <string name="shortcut_pause_24h">24 घंटे रोकें</string>
     <string name="shortcut_offline_briefing">ऑफ़लाइन ब्रीफिंग</string>
+    <string name="ai_agent_dnd_permission_required">"परेशान न करें" की अनुमति आवश्यक है। इसे सिस्टम सेटिंग्स में चालू करें।</string>
+    <string name="ai_focus_block_title">फ़ोकस समय (AI सुझाव)</string>
+    <string name="ai_focus_block_description">केंद्रित कार्य के लिए AI सहायक द्वारा बनाया गया</string>
+    <string name="chat_tool_done">कार्रवाई पूरी हुई</string>
+    <string name="chat_image_attached">📎 छवि संलग्न की गई</string>
+    <string name="cd_stop_generation">उत्तर रोकें</string>
+    <string name="cd_copy_message">संदेश कॉपी करें</string>
+    <string name="cd_attach_image">छवि संलग्न करें</string>
+    <string name="cd_remove_attachment">संलग्नक हटाएँ</string>
 </resources>

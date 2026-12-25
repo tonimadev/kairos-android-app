@@ -1,8 +1,15 @@
 package digital.tonima.kairos.ui.view
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,6 +29,10 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -38,19 +49,23 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import digital.tonima.core.ai.model.AiAttachment
 import digital.tonima.core.ai.model.ChatMessage
 import digital.tonima.kairos.core.R
 import digital.tonima.kairos.core.R.drawable.ic_mic
 import digital.tonima.kairos.core.ui.R.drawable.volume_off
 import digital.tonima.kairos.core.ui.components.parseMarkdownToAnnotatedString
 import digital.tonima.kairos.core.ui.theme.Dimensions
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,9 +78,21 @@ fun ChatDetailScreen(
     onSpeakToggle: () -> Unit,
     modifier: Modifier = Modifier,
     streamingText: String? = null,
+    onStopGeneration: () -> Unit = {},
+    onStopSpeaking: () -> Unit = {},
+    onSendMessageWithImage: (String, AiAttachment) -> Unit = { _, _ -> },
 ) {
     var textInput by remember { mutableStateOf("") }
+    var attachment by remember { mutableStateOf<AiAttachment?>(null) }
     val listState = rememberLazyListState()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val pickImage =
+        rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            if (uri != null) {
+                scope.launch { attachment = ImageAttachmentLoader.load(context, uri) }
+            }
+        }
 
     LaunchedEffect(messages.size, streamingText, isAsking) {
         val lastIndex = messages.size - (if (isAsking) 0 else 1)
@@ -94,63 +121,125 @@ fun ChatDetailScreen(
                 color = MaterialTheme.colorScheme.surface,
                 tonalElevation = 8.dp,
             ) {
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(Dimensions.SpacingNormal)
-                            .navigationBarsPadding()
-                            .imePadding(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OutlinedTextField(
-                        value = textInput,
-                        onValueChange = { textInput = it },
-                        modifier = Modifier.weight(1f),
-                        placeholder = { Text(stringResource(R.string.chat_input_placeholder)) },
-                        shape = RoundedCornerShape(24.dp),
-                        maxLines = 4,
-                    )
-                    Spacer(modifier = Modifier.width(Dimensions.SpacingSmall))
-
-                    if (textInput.isNotBlank()) {
+                Column(modifier = Modifier.navigationBarsPadding().imePadding()) {
+                    attachment?.let { picked ->
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = Dimensions.SpacingNormal),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.chat_image_attached),
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(onClick = { attachment = null }) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = stringResource(R.string.cd_remove_attachment),
+                                )
+                            }
+                        }
+                    }
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(Dimensions.SpacingNormal),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         IconButton(
                             enabled = !isAsking,
                             onClick = {
-                                onSendMessage(textInput)
-                                textInput = ""
+                                pickImage.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                )
                             },
-                            colors =
-                                IconButtonDefaults.iconButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.primary,
-                                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                                ),
                         ) {
                             Icon(
-                                Icons.AutoMirrored.Filled.Send,
-                                contentDescription = stringResource(R.string.cd_send_message),
+                                Icons.Default.AddPhotoAlternate,
+                                contentDescription = stringResource(R.string.cd_attach_image),
                             )
                         }
-                    } else {
-                        IconButton(
-                            onClick = onSpeakToggle,
-                            colors =
-                                IconButtonDefaults.iconButtonColors(
-                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                ),
-                        ) {
-                            Icon(
-                                painter =
-                                    painterResource(
-                                        if (isSpeaking) {
-                                            volume_off
-                                        } else {
-                                            ic_mic
-                                        },
+                        OutlinedTextField(
+                            value = textInput,
+                            onValueChange = { textInput = it },
+                            modifier = Modifier.weight(1f),
+                            placeholder = { Text(stringResource(R.string.chat_input_placeholder)) },
+                            shape = RoundedCornerShape(24.dp),
+                            maxLines = 4,
+                        )
+                        Spacer(modifier = Modifier.width(Dimensions.SpacingSmall))
+
+                        if (isAsking) {
+                            IconButton(
+                                onClick = onStopGeneration,
+                                colors =
+                                    IconButtonDefaults.iconButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
                                     ),
-                                contentDescription = stringResource(R.string.cd_voice_capture),
-                            )
+                            ) {
+                                Icon(
+                                    Icons.Default.Stop,
+                                    contentDescription = stringResource(R.string.cd_stop_generation),
+                                )
+                            }
+                        } else if (textInput.isNotBlank()) {
+                            IconButton(
+                                onClick = {
+                                    val picked = attachment
+                                    if (picked != null) {
+                                        onSendMessageWithImage(textInput, picked)
+                                    } else {
+                                        onSendMessage(textInput)
+                                    }
+                                    textInput = ""
+                                    attachment = null
+                                },
+                                colors =
+                                    IconButtonDefaults.iconButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.primary,
+                                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                                    ),
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.Send,
+                                    contentDescription = stringResource(R.string.cd_send_message),
+                                )
+                            }
+                        } else {
+                            if (isSpeaking) {
+                                IconButton(
+                                    onClick = onStopSpeaking,
+                                    colors =
+                                        IconButtonDefaults.iconButtonColors(
+                                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                                        ),
+                                ) {
+                                    Icon(
+                                        painter = painterResource(volume_off),
+                                        contentDescription = stringResource(R.string.cd_stop_speaking),
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(Dimensions.SpacingSmall))
+                            }
+                            IconButton(
+                                onClick = onSpeakToggle,
+                                colors =
+                                    IconButtonDefaults.iconButtonColors(
+                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    ),
+                            ) {
+                                Icon(
+                                    painter = painterResource(ic_mic),
+                                    contentDescription = stringResource(R.string.cd_voice_capture),
+                                )
+                            }
                         }
                     }
                 }
@@ -202,7 +291,7 @@ private fun ChatMessageItem(msg: ChatMessage) {
         when (msg) {
             is ChatMessage.Text -> msg.content
             is ChatMessage.FunctionCall -> "⏳ ${msg.name}..." // Hide or show small indicator
-            is ChatMessage.FunctionResponse -> "✅ Ação concluída" // Hide or show small indicator
+            is ChatMessage.FunctionResponse -> "✅ ${stringResource(R.string.chat_tool_done)}"
         }
 
     if (msg is ChatMessage.FunctionCall || msg is ChatMessage.FunctionResponse) {
@@ -241,19 +330,41 @@ private fun ChatMessageItem(msg: ChatMessage) {
                     )
                     .padding(Dimensions.SpacingNormal),
         ) {
-            SelectionContainer {
-                val parsedText = remember(textContent) { parseMarkdownToAnnotatedString(textContent) }
-                Text(
-                    text = parsedText,
-                    color =
-                        if (isUser) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    style = MaterialTheme.typography.bodyLarge,
-                )
+            val context = LocalContext.current
+            Column {
+                SelectionContainer {
+                    val parsedText = remember(textContent) { parseMarkdownToAnnotatedString(textContent) }
+                    Text(
+                        text = parsedText,
+                        color =
+                            if (isUser) {
+                                MaterialTheme.colorScheme.onPrimaryContainer
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
+                IconButton(
+                    onClick = { copyToClipboard(context, textContent) },
+                    modifier = Modifier.align(Alignment.End).size(32.dp),
+                ) {
+                    Icon(
+                        Icons.Default.ContentCopy,
+                        contentDescription = stringResource(R.string.cd_copy_message),
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
+}
+
+private fun copyToClipboard(
+    context: Context,
+    text: String,
+) {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+    clipboard.setPrimaryClip(ClipData.newPlainText("chat", text))
 }

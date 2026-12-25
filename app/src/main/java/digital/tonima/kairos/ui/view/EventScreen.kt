@@ -409,16 +409,18 @@ fun EventScreen(
                         streamingText = aiUiState.streamingText,
                         onBack = { aiViewModel.handleIntent(CloseChatDetail) },
                         onSendMessage = { aiViewModel.handleIntent(AskAi(it, aiInstruction)) },
+                        onSendMessageWithImage = { text, image ->
+                            aiViewModel.handleIntent(AskAi(text, aiInstruction, image))
+                        },
+                        onStopGeneration = { aiViewModel.handleIntent(AiIntent.StopGeneration) },
+                        onStopSpeaking = { aiViewModel.handleIntent(StopSpeaking) },
                         onSpeakToggle = {
-                            if (aiUiState.isSpeaking) {
-                                aiViewModel.handleIntent(StopSpeaking)
-                            } else {
-                                launchVoiceCapture(
-                                    context,
-                                    voiceCapturePrompt,
-                                    speechRecognizerLauncher,
-                                )
-                            }
+                            if (aiUiState.isSpeaking) aiViewModel.handleIntent(StopSpeaking)
+                            launchVoiceCapture(
+                                context,
+                                voiceCapturePrompt,
+                                speechRecognizerLauncher,
+                            )
                         },
                     )
                 }

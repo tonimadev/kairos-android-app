@@ -1,25 +1,31 @@
 package digital.tonima.core.viewmodel
 
+import android.content.Context
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import digital.tonima.core.ai.AITool
 import digital.tonima.core.ai.AIToolResult
 import digital.tonima.core.ai.RiskLevel
 import digital.tonima.core.ai.model.AIAgentResponse
 import digital.tonima.core.ai.model.ChatMessage
+import digital.tonima.core.ai.tools.ManageFocusModeTool
+import digital.tonima.core.ai.tools.NotifyLateTool
 import digital.tonima.core.ai.usecases.AskAiAgentUseCase
 import digital.tonima.core.ai.usecases.ClearChatHistoryUseCase
 import digital.tonima.core.ai.usecases.CreateConversationUseCase
 import digital.tonima.core.ai.usecases.DeleteConversationUseCase
 import digital.tonima.core.ai.usecases.GenerateDailyBriefingUseCase
 import digital.tonima.core.ai.usecases.GetChatHistoryUseCase
+import digital.tonima.core.ai.usecases.GetEventCategoriesUseCase
 import digital.tonima.core.ai.usecases.GetRegisteredAiToolsUseCase
 import digital.tonima.core.ai.usecases.InsertChatMessageUseCase
 import digital.tonima.core.ai.usecases.ObserveChatHistoryUseCase
 import digital.tonima.core.ai.usecases.ObserveConversationsUseCase
 import digital.tonima.core.ai.usecases.ObserveDailyBriefingUseCase
 import digital.tonima.core.ai.usecases.ProcessAiResponseUseCase
+import digital.tonima.core.ai.usecases.SetEventCategoryUseCase
 import digital.tonima.core.ai.usecases.SpeakTextUseCase
 import digital.tonima.core.ai.usecases.UpdateWidgetUseCase
+import digital.tonima.core.data.usecases.AddChecklistItemUseCase
 import digital.tonima.core.data.usecases.CreateEventUseCase
 import digital.tonima.core.data.usecases.GetAvailableCalendarsUseCase
 import digital.tonima.core.data.usecases.GetEventsForMonthUseCase
@@ -28,6 +34,8 @@ import digital.tonima.core.data.usecases.ToggleFocusModeUseCase
 import digital.tonima.core.data.usecases.UpdateAppPreferenceUseCase
 import digital.tonima.core.database.entity.ConversationEntity
 import digital.tonima.core.delegates.ProUserProvider
+import digital.tonima.core.utils.LocalizedDateTime
+import digital.tonima.kairos.core.R
 import digital.tonima.kairos.core.model.DeviceCalendar
 import digital.tonima.kairos.core.model.Event
 import digital.tonima.kairos.core.navigation.AppNavigator
@@ -36,9 +44,14 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -55,6 +68,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.junit.runners.JUnit4
+import java.time.format.DateTimeFormatter
 
 @ExperimentalCoroutinesApi
 @RunWith(JUnit4::class)
@@ -86,6 +100,10 @@ class AiViewModelToolRegressionTest {
     private val mockRescheduleEventUseCase: RescheduleEventUseCase = mockk(relaxed = true)
     private val mockUpdateAppPreferenceUseCase: UpdateAppPreferenceUseCase = mockk(relaxed = true)
     private val mockAppNavigator: AppNavigator = mockk(relaxed = true)
+    private val mockAddChecklistItemUseCase: AddChecklistItemUseCase = mockk(relaxed = true)
+    private val mockSetEventCategoryUseCase: SetEventCategoryUseCase = mockk(relaxed = true)
+    private val mockGetEventCategoriesUseCase: GetEventCategoriesUseCase = mockk(relaxed = true)
+    private val mockContext: Context = mockk(relaxed = true)
 
     private val fakeChatHistory = mutableListOf<ChatMessage>()
     private val fakeChatHistoryFlow = MutableStateFlow<List<ChatMessage>>(emptyList())
@@ -95,6 +113,9 @@ class AiViewModelToolRegressionTest {
     @Before
     fun setup() {
         Dispatchers.setMain(testDispatcher)
+        mockkObject(LocalizedDateTime)
+        every { LocalizedDateTime.time(any()) } returns DateTimeFormatter.ofPattern("HH:mm")
+        every { LocalizedDateTime.numericDateAndTime(any()) } returns DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
         fakeChatHistory.clear()
         fakeChatHistoryFlow.value = emptyList()
 
@@ -136,12 +157,17 @@ class AiViewModelToolRegressionTest {
                 getAvailableCalendarsUseCase = mockGetAvailableCalendarsUseCase,
                 rescheduleEventUseCase = mockRescheduleEventUseCase,
                 updateAppPreferenceUseCase = mockUpdateAppPreferenceUseCase,
+                addChecklistItemUseCase = mockAddChecklistItemUseCase,
+                setEventCategoryUseCase = mockSetEventCategoryUseCase,
+                getEventCategoriesUseCase = mockGetEventCategoriesUseCase,
                 appNavigator = mockAppNavigator,
+                appContext = mockContext,
             )
     }
 
     @After
     fun tearDown() {
+        unmockkObject(LocalizedDateTime)
         Dispatchers.resetMain()
     }
 
@@ -212,6 +238,147 @@ class AiViewModelToolRegressionTest {
             runCurrent()
 
             coVerify(exactly = 5) { mockAskAiAgentUseCase(any(), any(), any(), any(), any()) }
+        }
+
+    @Test
+    fun `ManageFocusModeTool EventIntent ToggleFocusMode is handled instead of falling into unhandled`() =
+        runTest {
+            every { mockToggleFocusModeUseCase(true) } returns Result.success(Unit)
+            val tool = ManageFocusModeTool()
+            val intent = tool.parseArguments(mapOf("enabled" to true))!!
+
+            callTool(tool.riskLevel, tool.name, intent)
+
+            verify { mockToggleFocusModeUseCase(true) }
+            val response = fakeChatHistory.filterIsInstance<ChatMessage.FunctionResponse>().last()
+            assertEquals("success", response.response["status"])
+        }
+
+    @Test
+    fun `NotifyLateTool EventIntent NotifyRunningLate is handled and emits snackbar`() =
+        runTest {
+            val tool = NotifyLateTool()
+            val intent = tool.parseArguments(mapOf("event_id" to "7", "message" to "5 min late"))!!
+
+            callTool(tool.riskLevel, tool.name, intent)
+
+            assertTrue(viewModel.uiState.value.effect is AiSideEffect.ShowSnackbar)
+            val response = fakeChatHistory.filterIsInstance<ChatMessage.FunctionResponse>().last()
+            assertEquals("success", response.response["status"])
+        }
+
+    @Test
+    fun `PauseAlarms sets and clears vacation pause preference`() =
+        runTest {
+            callTool(RiskLevel.MODERATE, "pause_alarms", AiIntent.PauseAlarms(4))
+            coVerify { mockUpdateAppPreferenceUseCase.setPauseUntilEpochMillis(match { it > 0L }) }
+
+            callTool(RiskLevel.MODERATE, "pause_alarms", AiIntent.PauseAlarms(0))
+            coVerify { mockUpdateAppPreferenceUseCase.setPauseUntilEpochMillis(null) }
+        }
+
+    @Test
+    fun `AddChecklistItem persists item through AddChecklistItemUseCase`() =
+        runTest {
+            coEvery { mockAddChecklistItemUseCase(42L, "Bring passport") } returns 10L
+
+            callTool(RiskLevel.MODERATE, "add_checklist_item", AiIntent.AddChecklistItem("42", "Bring passport"))
+
+            coVerify { mockAddChecklistItemUseCase(42L, "Bring passport") }
+            val response = fakeChatHistory.filterIsInstance<ChatMessage.FunctionResponse>().last()
+            assertEquals("success", response.response["status"])
+        }
+
+    @Test
+    fun `RejectPendingAction records rejection and resumes model turn`() =
+        runTest {
+            val tool =
+                mockk<AITool>(relaxed = true) {
+                    every { riskLevel } returns RiskLevel.CRITICAL
+                    every { name } returns "create_focus_block"
+                }
+            coEvery { mockProcessAiResponseUseCase("create_focus_block", any()) } returns
+                AIToolResult.Success(tool, AiIntent.CreateFocusBlock(1_000L, 2_000L))
+            every { mockAskAiAgentUseCase(any(), any(), any(), any(), any(), any()) } returnsMany
+                listOf(
+                    flowOf(AIAgentResponse.FunctionCall("create_focus_block", emptyMap())),
+                    flowOf(AIAgentResponse.Text("Okay, cancelled.")),
+                )
+
+            viewModel.handleIntent(AiIntent.AskAi("Block focus", "en"))
+            runCurrent()
+            viewModel.handleIntent(AiIntent.RejectPendingAction)
+            runCurrent()
+
+            assertTrue(
+                fakeChatHistory.any {
+                    it is ChatMessage.FunctionResponse && it.response["status"] == "rejected_by_user"
+                },
+            )
+            coVerify(exactly = 2) { mockAskAiAgentUseCase(any(), any(), any(), any(), any(), any()) }
+        }
+
+    @Test
+    fun `StopGeneration cancels active stream and clears asking state`() =
+        runTest {
+            every { mockAskAiAgentUseCase(any(), any(), any(), any(), any(), any()) } returns
+                flow {
+                    emit(AIAgentResponse.Text("Partial"))
+                    delay(10_000L)
+                }
+
+            viewModel.handleIntent(AiIntent.AskAi("Hello", "en"))
+            runCurrent()
+            assertTrue(viewModel.uiState.value.isAskingAi)
+
+            viewModel.handleIntent(AiIntent.StopGeneration)
+            runCurrent()
+
+            assertEquals(false, viewModel.uiState.value.isAskingAi)
+            assertNull(viewModel.uiState.value.streamingText)
+        }
+
+    @Test
+    fun `RescheduleEvent and CreateFocusBlock emit specific confirmation prompts`() =
+        runTest {
+            val rescheduleTool =
+                mockk<AITool>(relaxed = true) {
+                    every { riskLevel } returns RiskLevel.CRITICAL
+                    every { name } returns "reschedule_event"
+                }
+            coEvery { mockProcessAiResponseUseCase("reschedule_event", any()) } returns
+                AIToolResult.Success(rescheduleTool, AiIntent.RescheduleEvent("5", 10_000L, 20_000L))
+            every { mockAskAiAgentUseCase(any(), any(), any(), any(), any(), any()) } returns
+                flowOf(AIAgentResponse.FunctionCall("reschedule_event", emptyMap()))
+
+            viewModel.handleIntent(AiIntent.AskAi("Move event", "en"))
+            runCurrent()
+
+            val confirm = viewModel.uiState.value.effect as AiSideEffect.RequireUserConfirmation
+            assertEquals(
+                R.string.ai_agent_reschedule_confirmation,
+                (confirm.message as UiText.StringResource).resId,
+            )
+
+            viewModel.handleIntent(AiIntent.ConsumeEffect)
+            val focusTool =
+                mockk<AITool>(relaxed = true) {
+                    every { riskLevel } returns RiskLevel.CRITICAL
+                    every { name } returns "suggest_focus_blocks"
+                }
+            coEvery { mockProcessAiResponseUseCase("suggest_focus_blocks", any()) } returns
+                AIToolResult.Success(focusTool, AiIntent.CreateFocusBlock(10_000L, 20_000L))
+            every { mockAskAiAgentUseCase(any(), any(), any(), any(), any(), any()) } returns
+                flowOf(AIAgentResponse.FunctionCall("suggest_focus_blocks", emptyMap()))
+
+            viewModel.handleIntent(AiIntent.AskAi("Add focus", "en"))
+            runCurrent()
+
+            val focusConfirm = viewModel.uiState.value.effect as AiSideEffect.RequireUserConfirmation
+            assertEquals(
+                R.string.ai_agent_focus_block_confirmation,
+                (focusConfirm.message as UiText.StringResource).resId,
+            )
         }
 
     private fun TestScope.callTool(

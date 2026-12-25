@@ -1,5 +1,6 @@
 package digital.tonima.core.viewmodel
 
+import android.content.Context
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule
 import digital.tonima.core.ai.AITool
 import digital.tonima.core.ai.AIToolResult
@@ -14,14 +15,17 @@ import digital.tonima.core.ai.usecases.CreateConversationUseCase
 import digital.tonima.core.ai.usecases.DeleteConversationUseCase
 import digital.tonima.core.ai.usecases.GenerateDailyBriefingUseCase
 import digital.tonima.core.ai.usecases.GetChatHistoryUseCase
+import digital.tonima.core.ai.usecases.GetEventCategoriesUseCase
 import digital.tonima.core.ai.usecases.GetRegisteredAiToolsUseCase
 import digital.tonima.core.ai.usecases.InsertChatMessageUseCase
 import digital.tonima.core.ai.usecases.ObserveChatHistoryUseCase
 import digital.tonima.core.ai.usecases.ObserveConversationsUseCase
 import digital.tonima.core.ai.usecases.ObserveDailyBriefingUseCase
 import digital.tonima.core.ai.usecases.ProcessAiResponseUseCase
+import digital.tonima.core.ai.usecases.SetEventCategoryUseCase
 import digital.tonima.core.ai.usecases.SpeakTextUseCase
 import digital.tonima.core.ai.usecases.UpdateWidgetUseCase
+import digital.tonima.core.data.usecases.AddChecklistItemUseCase
 import digital.tonima.core.data.usecases.CreateEventUseCase
 import digital.tonima.core.data.usecases.GetAvailableCalendarsUseCase
 import digital.tonima.core.data.usecases.GetEventsForMonthUseCase
@@ -100,6 +104,10 @@ class AiViewModelTest {
     private val mockRescheduleEventUseCase: RescheduleEventUseCase = mockk()
     private val mockUpdateAppPreferenceUseCase: UpdateAppPreferenceUseCase = mockk(relaxed = true)
     private val mockAppNavigator: AppNavigator = mockk(relaxed = true)
+    private val mockAddChecklistItemUseCase: AddChecklistItemUseCase = mockk(relaxed = true)
+    private val mockSetEventCategoryUseCase: SetEventCategoryUseCase = mockk(relaxed = true)
+    private val mockGetEventCategoriesUseCase: GetEventCategoriesUseCase = mockk(relaxed = true)
+    private val mockContext: Context = mockk(relaxed = true)
 
     private val dailyBriefingFlow = MutableStateFlow<String?>(null)
     private val isProUserFlow = MutableStateFlow(false)
@@ -173,7 +181,11 @@ class AiViewModelTest {
             getAvailableCalendarsUseCase = mockGetAvailableCalendarsUseCase,
             rescheduleEventUseCase = mockRescheduleEventUseCase,
             updateAppPreferenceUseCase = mockUpdateAppPreferenceUseCase,
+            addChecklistItemUseCase = mockAddChecklistItemUseCase,
+            setEventCategoryUseCase = mockSetEventCategoryUseCase,
+            getEventCategoriesUseCase = mockGetEventCategoriesUseCase,
             appNavigator = mockAppNavigator,
+            appContext = mockContext,
         )
 
     @Test
@@ -786,21 +798,18 @@ class AiViewModelTest {
         }
 
     @Test
-    fun `schedule analysis and categorization give feedback`() =
+    fun `schedule analysis and categorization persist and query calendar data`() =
         runTest {
+            coEvery { mockSetEventCategoryUseCase("1", "Work") } returns true
+            coEvery { mockGetEventCategoriesUseCase() } returns mapOf(1L to "Work")
+
             viewModel.handleIntent(AiIntent.AnalyzeSchedule("week"))
             runCurrent()
-            assertEquals(
-                AiSideEffect.ShowSnackbar(UiText.DynamicString("Analysing schedule for week...")),
-                viewModel.uiState.value.effect,
-            )
+            coVerify { mockGetEventCategoriesUseCase() }
 
             viewModel.handleIntent(AiIntent.CategorizeEvent("1", "Work"))
             runCurrent()
-            assertEquals(
-                AiSideEffect.ShowSnackbar(UiText.DynamicString("Event categorized: Work")),
-                viewModel.uiState.value.effect,
-            )
+            coVerify { mockSetEventCategoryUseCase("1", "Work") }
         }
 
     // endregion
@@ -957,33 +966,37 @@ class AiViewModelTest {
             coEvery { mockGetAvailableCalendarsUseCase() } returns
                 listOf(DeviceCalendar(id = 9L, displayName = "Pessoal", accountName = "a"))
             coEvery { mockCreateEventUseCase(any(), any(), any(), any(), any(), any(), any()) } returns 1L
+            coEvery { mockGetEventCategoriesUseCase() } returns emptyMap()
+            coEvery { mockSetEventCategoryUseCase("1", "Saúde") } returns true
 
             callTool(RiskLevel.SAFE, "focus_block", AiIntent.CreateFocusBlock(1_000L, 2_000L, "Foco"))
             coVerify { mockCreateEventUseCase(9L, "Foco", any(), null, 1_000L, 2_000L, false) }
 
             callTool(RiskLevel.SAFE, "analyze", AiIntent.AnalyzeSchedule("hoje"))
-            assertEquals(
-                AiSideEffect.ShowSnackbar(UiText.DynamicString("Analysing schedule for hoje...")),
-                viewModel.uiState.value.effect,
+            coVerify { mockGetEventCategoriesUseCase() }
+            assertTrue(
+                fakeChatHistory.any {
+                    it is ChatMessage.FunctionResponse &&
+                        it.name == "analyze" &&
+                        it.response["status"] == "success"
+                },
             )
 
             callTool(RiskLevel.SAFE, "categorize", AiIntent.CategorizeEvent("1", "Saúde"))
-            assertEquals(
-                AiSideEffect.ShowSnackbar(UiText.DynamicString("Event categorized: Saúde")),
-                viewModel.uiState.value.effect,
+            coVerify { mockSetEventCategoryUseCase("1", "Saúde") }
+            assertTrue(
+                fakeChatHistory.any {
+                    it is ChatMessage.FunctionResponse &&
+                        it.name == "categorize" &&
+                        it.response["category"] == "Saúde"
+                },
             )
 
             callTool(RiskLevel.SAFE, "alarms", SettingsIntent.ToggleGlobalAlarms(true))
-            assertEquals(
-                AiSideEffect.ShowSnackbar(UiText.DynamicString("Global alarms enabled by AI")),
-                viewModel.uiState.value.effect,
-            )
+            coVerify { mockUpdateAppPreferenceUseCase.setGlobalAlarmEnabled(true) }
 
             callTool(RiskLevel.SAFE, "alarms", SettingsIntent.ToggleGlobalAlarms(false))
-            assertEquals(
-                AiSideEffect.ShowSnackbar(UiText.DynamicString("Global alarms disabled by AI")),
-                viewModel.uiState.value.effect,
-            )
+            coVerify { mockUpdateAppPreferenceUseCase.setGlobalAlarmEnabled(false) }
         }
 
     @Test

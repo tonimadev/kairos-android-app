@@ -1,11 +1,23 @@
 package digital.tonima.core.viewmodel
 
+import digital.tonima.core.ai.model.AiAttachment
 import digital.tonima.kairos.core.navigation.BaseIntent
 
 sealed class AiIntent : BaseIntent {
     data object ConsumeEffect : AiIntent()
 
-    data class AskAi(val question: String, val language: String) : AiIntent()
+    data class AskAi(
+        val question: String,
+        val language: String,
+        val attachment: AiAttachment? = null,
+    ) : AiIntent()
+
+    /** Cancels the answer that is being generated. */
+    data object StopGeneration : AiIntent()
+
+    data class PauseAlarms(val hours: Int) : AiIntent()
+
+    data class AddChecklistItem(val eventId: String, val text: String) : AiIntent()
 
     data class GenerateDailyBriefing(val language: String) : AiIntent()
 
@@ -44,7 +56,7 @@ sealed class AiIntent : BaseIntent {
     data class CreateFocusBlock(
         val startTime: Long,
         val endTime: Long,
-        val title: String = "Foco (AI Sugestão)",
+        val title: String = "",
     ) : AiIntent()
 
     object ShowAiSuggestionsDialog : AiIntent()

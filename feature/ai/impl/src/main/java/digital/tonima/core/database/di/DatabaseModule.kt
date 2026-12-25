@@ -11,6 +11,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import digital.tonima.core.database.AppDatabase
 import digital.tonima.core.database.dao.ChatHistoryDao
+import digital.tonima.core.database.dao.EventCategoryDao
 import javax.inject.Singleton
 
 @Module
@@ -25,7 +26,7 @@ object DatabaseModule {
             context,
             AppDatabase::class.java,
             "kairos_database",
-        ).addMigrations(MIGRATION_1_2)
+        ).addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .fallbackToDestructiveMigrationOnDowngrade(dropAllTables = true)
             .build()
     }
@@ -57,6 +58,22 @@ object DatabaseModule {
                 )
             }
         }
+
+    private val MIGRATION_2_3 =
+        object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `event_categories` (" +
+                        "`eventId` INTEGER PRIMARY KEY NOT NULL, " +
+                        "`category` TEXT NOT NULL)",
+                )
+            }
+        }
+
+    @Provides
+    fun provideEventCategoryDao(appDatabase: AppDatabase): EventCategoryDao {
+        return appDatabase.eventCategoryDao()
+    }
 
     @Provides
     fun provideChatHistoryDao(appDatabase: AppDatabase): ChatHistoryDao {

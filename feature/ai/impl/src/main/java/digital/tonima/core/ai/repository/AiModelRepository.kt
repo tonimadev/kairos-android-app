@@ -1,6 +1,7 @@
 package digital.tonima.core.ai.repository
 
 import digital.tonima.core.ai.AITool
+import digital.tonima.core.ai.model.AiAttachment
 import digital.tonima.core.ai.model.ChatMessage
 import kotlinx.coroutines.flow.Flow
 
@@ -22,6 +23,7 @@ interface AiModelRepository {
         availableTools: Set<AITool>,
         history: List<ChatMessage>,
         question: String?,
+        attachment: AiAttachment? = null,
     ): Flow<AiModelResult>
 
     /** One-shot, non-streamed generation used for the daily briefing. */

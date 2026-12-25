@@ -7,6 +7,7 @@ import digital.tonima.core.ai.repository.AiErrorType
 import digital.tonima.core.ai.repository.AiModelRepository
 import digital.tonima.core.ai.repository.AiModelResult
 import digital.tonima.core.ai.repository.DailyBriefingRepository
+import digital.tonima.core.data.repository.LocationRepository
 import digital.tonima.core.data.repository.WeatherRepository
 import digital.tonima.core.util.toOpenWeatherLang
 import digital.tonima.core.viewmodel.UiText
@@ -14,7 +15,6 @@ import digital.tonima.kairos.core.R
 import digital.tonima.kairos.core.model.Event
 import digital.tonima.kairos.core.model.Weather
 import kotlinx.coroutines.flow.first
-import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -29,6 +29,7 @@ class GenerateDailyBriefingUseCaseImpl
         private val weatherRepository: WeatherRepository,
         private val dailyBriefingRepository: DailyBriefingRepository,
         private val aiModelRepository: AiModelRepository,
+        private val locationRepository: LocationRepository,
     ) : GenerateDailyBriefingUseCase {
         private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
@@ -46,7 +47,7 @@ class GenerateDailyBriefingUseCaseImpl
             }
 
             val lang = Locale.getDefault().toOpenWeatherLang()
-            val weather = if (city != null) weatherRepository.getWeather(city, lang = lang) else null
+            val weather = resolveWeather(city, lang)
             val prompt = buildPrompt(events, languageInstruction, wakeUpTime, weather)
 
             return when (val result = aiModelRepository.generateBriefingContent(prompt)) {
@@ -59,6 +60,22 @@ class GenerateDailyBriefingUseCaseImpl
                     // Briefing generation never registers tools, so this cannot happen in practice.
                     BriefingResult.Error(AiErrorType.UNKNOWN.toUiText(), AiErrorType.UNKNOWN)
                 }
+            }
+        }
+
+        /** Weather by the given city, or by the device location when none was given (background runs). */
+        private suspend fun resolveWeather(
+            city: String?,
+            lang: String,
+        ): Weather? {
+            if (city != null) return weatherRepository.getWeather(city, lang = lang)
+            val coordinates = locationRepository.getCurrentLocation()?.split(",")
+            val lat = coordinates?.getOrNull(0)?.trim()?.toDoubleOrNull()
+            val lon = coordinates?.getOrNull(1)?.trim()?.toDoubleOrNull()
+            return if (lat != null && lon != null) {
+                weatherRepository.getWeather(lat, lon, lang = lang)
+            } else {
+                null
             }
         }
 
@@ -78,23 +95,17 @@ class GenerateDailyBriefingUseCaseImpl
             wakeUpTime: String?,
             weather: Weather?,
         ): String {
+            val zone = ZoneId.systemDefault()
+            val allDayLabel = context.getString(R.string.all_day)
             val eventsStr =
                 if (events.isEmpty()) {
                     context.getString(R.string.ai_context_no_events_today)
                 } else {
-                    events.joinToString("\n") { event ->
-                        val time =
-                            if (event.isAllDay) {
-                                context.getString(R.string.all_day)
-                            } else {
-                                val localTime =
-                                    Instant.ofEpochMilli(event.startTime)
-                                        .atZone(ZoneId.systemDefault())
-                                        .toLocalTime()
-                                timeFormatter.format(localTime)
-                            }
-                        "- $time: ${event.title}"
-                    }
+                    EventPromptFormatter.wrapUntrusted(
+                        events.joinToString("\n") { event ->
+                            EventPromptFormatter.line(event, zone, timeFormatter, allDayLabel, id = false)
+                        },
+                    )
                 }
 
             val wakeUpContext =

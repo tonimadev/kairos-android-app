@@ -10,6 +10,7 @@ import com.google.firebase.ai.type.FunctionCallPart
 import com.google.firebase.ai.type.FunctionDeclaration
 import com.google.firebase.ai.type.FunctionResponsePart
 import com.google.firebase.ai.type.GenerativeBackend
+import com.google.firebase.ai.type.InlineDataPart
 import com.google.firebase.ai.type.PromptBlockedException
 import com.google.firebase.ai.type.PublicPreviewAPI
 import com.google.firebase.ai.type.QuotaExceededException
@@ -23,6 +24,7 @@ import com.google.firebase.ai.type.content
 import com.paulrybitskyi.hiltbinder.BindType
 import digital.tonima.core.ai.AIConfig
 import digital.tonima.core.ai.AITool
+import digital.tonima.core.ai.model.AiAttachment
 import digital.tonima.core.ai.model.ChatMessage
 import digital.tonima.core.ai.model.ChatMessage.FunctionResponse
 import kotlinx.coroutines.CancellationException
@@ -57,6 +59,7 @@ class AiModelRepositoryImpl
             availableTools: Set<AITool>,
             history: List<ChatMessage>,
             question: String?,
+            attachment: AiAttachment?,
         ): Flow<AiModelResult> =
             flow {
                 if (!rateLimiter.tryAcquire()) {
@@ -85,7 +88,10 @@ class AiModelRepositoryImpl
 
                 val prompt: Content =
                     if (!question.isNullOrBlank()) {
-                        content("user") { text(question) }
+                        content("user") {
+                            text(question)
+                            if (attachment != null) part(InlineDataPart(attachment.bytes, attachment.mimeType))
+                        }
                     } else {
                         val lastMsg = history.lastOrNull()
                         if (lastMsg is FunctionResponse) {
@@ -111,11 +117,14 @@ class AiModelRepositoryImpl
                 while (true) {
                     try {
                         chat.sendMessageStream(prompt).collect { chunk ->
-                            val functionCall = chunk.functionCalls.firstOrNull()
-                            if (functionCall != null) {
-                                logcat { "AiModelRepository: LLM invoked tool '${functionCall.name}'" }
-                                val args = functionCall.args.mapValues { (_, element) -> element.toKotlinValue() }
-                                emit(AiModelResult.FunctionCall(functionCall.name, args))
+                            val functionCalls = chunk.functionCalls
+                            if (functionCalls.isNotEmpty()) {
+                                // The model may ask for several tools in one turn; surface all of them.
+                                functionCalls.forEach { functionCall ->
+                                    logcat { "AiModelRepository: LLM invoked tool '${functionCall.name}'" }
+                                    val args = functionCall.args.mapValues { (_, element) -> element.toKotlinValue() }
+                                    emit(AiModelResult.FunctionCall(functionCall.name, args))
+                                }
                                 emittedAny = true
                             } else {
                                 val delta = chunk.text

@@ -440,4 +440,13 @@
     <string name="shortcut_toggle_alarms">アラーム切替</string>
     <string name="shortcut_pause_24h">24時間停止</string>
     <string name="shortcut_offline_briefing">オフライン要約</string>
+    <string name="ai_agent_dnd_permission_required">「サイレントモード」へのアクセス権限が必要です。システム設定で有効にしてください。</string>
+    <string name="ai_focus_block_title">集中時間（AIの提案）</string>
+    <string name="ai_focus_block_description">集中して作業するためにAIアシスタントが作成しました</string>
+    <string name="chat_tool_done">操作が完了しました</string>
+    <string name="chat_image_attached">📎 画像を添付しました</string>
+    <string name="cd_stop_generation">回答を停止</string>
+    <string name="cd_copy_message">メッセージをコピー</string>
+    <string name="cd_attach_image">画像を添付</string>
+    <string name="cd_remove_attachment">添付を削除</string>
 </resources>

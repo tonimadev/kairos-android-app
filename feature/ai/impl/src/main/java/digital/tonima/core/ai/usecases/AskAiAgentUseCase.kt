@@ -2,6 +2,7 @@ package digital.tonima.core.ai.usecases
 
 import digital.tonima.core.ai.AITool
 import digital.tonima.core.ai.model.AIAgentResponse
+import digital.tonima.core.ai.model.AiAttachment
 import digital.tonima.core.ai.model.ChatMessage
 import digital.tonima.kairos.core.model.Event
 import kotlinx.coroutines.flow.Flow
@@ -20,5 +21,6 @@ interface AskAiAgentUseCase {
         languageInstruction: String,
         availableTools: Set<AITool>,
         history: List<ChatMessage> = emptyList(),
+        attachment: AiAttachment? = null,
     ): Flow<AIAgentResponse>
 }

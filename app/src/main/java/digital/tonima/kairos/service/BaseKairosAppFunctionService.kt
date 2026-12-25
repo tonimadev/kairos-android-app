@@ -62,4 +62,24 @@ abstract class BaseKairosAppFunctionService : AppFunctionService() {
      */
     @AppFunctionDeclaration(isDescribedByKDoc = true)
     internal suspend fun getDailyBriefing(): String = kairosAppFunctions.getDailyBriefing()
+
+    /**
+     * Lista os próximos compromissos do calendário do usuário, do mais próximo ao mais distante.
+     * Use esta função quando o usuário perguntar o que tem na agenda ou qual é o próximo compromisso.
+     *
+     * @param limit Quantidade máxima de compromissos a retornar (entre 1 e 20; padrão 5).
+     * @return Um texto com um compromisso por linha (data, hora e título), ou vazio se não houver nenhum.
+     */
+    @AppFunctionDeclaration(isDescribedByKDoc = true)
+    internal suspend fun getUpcomingEvents(limit: Int = 5): String = kairosAppFunctions.getUpcomingEvents(limit)
+
+    /**
+     * Pausa todos os alarmes de eventos por um número de horas (férias, doença, descanso).
+     * Use esta função quando o usuário pedir para não ser acordado ou para pausar os alarmes.
+     *
+     * @param hours Quantidade de horas de pausa (entre 0 e 720). Use 0 para retomar os alarmes agora.
+     * @return O horário de retomada em milissegundos desde a época, ou 0 se os alarmes foram retomados.
+     */
+    @AppFunctionDeclaration(isDescribedByKDoc = true)
+    internal suspend fun pauseAlarms(hours: Int): Long = kairosAppFunctions.pauseAlarms(hours)
 }

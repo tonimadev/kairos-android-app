@@ -6,8 +6,10 @@ import digital.tonima.core.ai.repository.AiErrorType
 import digital.tonima.core.ai.usecases.BriefingResult
 import digital.tonima.core.ai.usecases.GenerateDailyBriefingUseCase
 import digital.tonima.core.data.usecases.CreateEventUseCase
+import digital.tonima.core.data.usecases.GenerateOfflineBriefingUseCase
 import digital.tonima.core.data.usecases.GetAvailableCalendarsUseCase
 import digital.tonima.core.data.usecases.GetEventsForMonthUseCase
+import digital.tonima.core.data.usecases.UpdateAppPreferenceUseCase
 import digital.tonima.core.delegates.ProUserProvider
 import digital.tonima.core.viewmodel.UiText
 import digital.tonima.kairos.core.R
@@ -20,6 +22,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,6 +39,8 @@ class KairosAppFunctionsTest {
     private val getEventsForMonthUseCase: GetEventsForMonthUseCase = mockk()
     private val getAvailableCalendarsUseCase: GetAvailableCalendarsUseCase = mockk()
     private val proUserProvider: ProUserProvider = mockk()
+    private val generateOfflineBriefingUseCase: GenerateOfflineBriefingUseCase = mockk()
+    private val updateAppPreferenceUseCase: UpdateAppPreferenceUseCase = mockk(relaxed = true)
     private val isAiUserFlow = MutableStateFlow(true)
     private val functions =
         KairosAppFunctions(
@@ -45,6 +50,8 @@ class KairosAppFunctionsTest {
             getEventsForMonthUseCase,
             getAvailableCalendarsUseCase,
             proUserProvider,
+            generateOfflineBriefingUseCase,
+            updateAppPreferenceUseCase,
         )
 
     @Before
@@ -145,10 +152,41 @@ class KairosAppFunctionsTest {
         }
 
     @Test
-    fun `getDailyBriefing returns pro-only message when user is not AI user`() =
+    fun `getDailyBriefing falls back to the offline briefing when user is not AI user`() =
         runTest {
             isAiUserFlow.value = false
+            coEvery { generateOfflineBriefingUseCase() } returns "Offline summary"
 
-            assertEquals(context.getString(R.string.daily_briefing_pro_only), functions.getDailyBriefing())
+            assertEquals("Offline summary", functions.getDailyBriefing())
+            coVerify(exactly = 0) { generateDailyBriefingUseCase(any(), any(), any(), any()) }
+        }
+
+    @Test
+    fun `getUpcomingEvents lists only future events, soonest first, up to the limit`() =
+        runTest {
+            val now = System.currentTimeMillis()
+            val hour = 3_600_000L
+            coEvery { getEventsForMonthUseCase(any()) } returns
+                listOf(
+                    Event(id = 1L, title = "Past", startTime = now - hour),
+                    Event(id = 2L, title = "Later", startTime = now + 3 * hour),
+                    Event(id = 3L, title = "Soon", startTime = now + hour),
+                )
+
+            val lines = functions.getUpcomingEvents(limit = 1).lines()
+
+            assertEquals(1, lines.size)
+            assertTrue(lines.single().endsWith("Soon"))
+        }
+
+    @Test
+    fun `pauseAlarms stores the resume time and zero resumes the alarms`() =
+        runTest {
+            val until = functions.pauseAlarms(2)
+            assertTrue(until > System.currentTimeMillis())
+            coVerify { updateAppPreferenceUseCase.setPauseUntilEpochMillis(until) }
+
+            assertEquals(0L, functions.pauseAlarms(0))
+            coVerify { updateAppPreferenceUseCase.setPauseUntilEpochMillis(null) }
         }
 }

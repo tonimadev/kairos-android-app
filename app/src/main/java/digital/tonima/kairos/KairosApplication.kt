@@ -14,6 +14,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.google.android.gms.ads.MobileAds
+import com.google.firebase.FirebaseApp
 import dagger.hilt.android.HiltAndroidApp
 import digital.tonima.core.analytics.CrashReporter
 import digital.tonima.core.analytics.coroutineExceptionHandler
@@ -64,6 +65,7 @@ class KairosApplication :
 
     override fun onCreate() {
         super.onCreate()
+        installAppCheck()
         AdsConsent.install(this)
         CoroutineScope(Dispatchers.IO + crashReporter.coroutineExceptionHandler("MobileAds"))
             .launchMobileAdsInitialization(
@@ -108,6 +110,20 @@ class KairosApplication :
             if (installationDate == 0L) {
                 appPreferencesRepository.setInstallationDate(System.currentTimeMillis())
             }
+        }
+    }
+
+    /** Must run before any Firebase AI call; a failure must never stop the app from starting. */
+    private fun installAppCheck() {
+        if (FirebaseApp.getApps(this).isEmpty()) {
+            logcat(LogPriority.INFO) { "Skipping App Check: FirebaseApp is not initialized." }
+            return
+        }
+        try {
+            AppCheckInstaller.install()
+        } catch (e: IllegalStateException) {
+            logcat(LogPriority.ERROR) { "App Check could not be installed: ${e.message}" }
+            crashReporter.recordNonFatal(e, "KairosApplication: failed to install App Check")
         }
     }
 

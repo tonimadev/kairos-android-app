@@ -5,6 +5,7 @@ import digital.tonima.core.ai.repository.AiErrorType
 import digital.tonima.core.ai.repository.AiModelRepository
 import digital.tonima.core.ai.repository.AiModelResult
 import digital.tonima.core.ai.repository.DailyBriefingRepository
+import digital.tonima.core.data.repository.LocationRepository
 import digital.tonima.core.data.repository.WeatherRepository
 import digital.tonima.core.viewmodel.UiText
 import digital.tonima.kairos.core.R
@@ -30,8 +31,15 @@ class GenerateDailyBriefingUseCaseTest {
     private val weatherRepository = mockk<WeatherRepository>()
     private val dailyBriefingRepository = mockk<DailyBriefingRepository>(relaxed = true)
     private val aiModelRepository = mockk<AiModelRepository>()
+    private val locationRepository = mockk<LocationRepository>()
     private val useCase =
-        GenerateDailyBriefingUseCaseImpl(context, weatherRepository, dailyBriefingRepository, aiModelRepository)
+        GenerateDailyBriefingUseCaseImpl(
+            context,
+            weatherRepository,
+            dailyBriefingRepository,
+            aiModelRepository,
+            locationRepository,
+        )
 
     private val events =
         listOf(
@@ -43,6 +51,7 @@ class GenerateDailyBriefingUseCaseTest {
     @Before
     fun setup() {
         coEvery { dailyBriefingRepository.getLastGeneratedDate() } returns null
+        coEvery { locationRepository.getCurrentLocation() } returns null
     }
 
     @After
@@ -163,14 +172,67 @@ class GenerateDailyBriefingUseCaseTest {
                     "",
                     "",
                     "pt",
-                    "- 13:00: Event 1\n- 00:05: Night",
+                    EventPromptFormatter.wrapUntrusted("- 13:00: Event 1\n- 00:05: Night"),
                 )
             }
 
             TimeZone.setDefault(TimeZone.getTimeZone("Asia/Kolkata")) // UTC+5:30, half-hour offset
             useCase.invoke(listOf(afternoon), "pt", null)
             verify {
-                context.getString(R.string.ai_daily_briefing_prompt_template, "", "", "pt", "- 21:30: Event 1")
+                context.getString(
+                    R.string.ai_daily_briefing_prompt_template,
+                    "",
+                    "",
+                    "pt",
+                    EventPromptFormatter.wrapUntrusted("- 21:30: Event 1"),
+                )
+            }
+        }
+
+    @Test
+    fun `weather is resolved from device coordinates when no city is given`() =
+        runBlocking {
+            val weather =
+                Weather(
+                    temperature = 25.4,
+                    description = "ensolarado",
+                    icon = "01d",
+                    city = "São Paulo",
+                    conditionCode = 800,
+                )
+            coEvery { locationRepository.getCurrentLocation() } returns "-23.55,-46.63"
+            coEvery { weatherRepository.getWeather(-23.55, -46.63, any(), any()) } returns weather
+            coEvery { aiModelRepository.generateBriefingContent(any()) } returns AiModelResult.Text("ok")
+
+            useCase.invoke(events, "pt", null, city = null)
+
+            verify { context.getString(R.string.ai_context_weather, "São Paulo", 25, "ensolarado") }
+        }
+
+    @Test
+    fun `the prompt includes endTime and location when present`() =
+        runBlocking {
+            coEvery { aiModelRepository.generateBriefingContent(any()) } returns AiModelResult.Text("ok")
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+            val event =
+                Event(
+                    id = 5L,
+                    title = "Standup",
+                    startTime = 1710000000000L, // 16:00 UTC
+                    endTime = 1710001800000L, // 16:30 UTC
+                    location = "Room 101",
+                )
+
+            useCase.invoke(listOf(event), "en", null)
+
+            verify {
+                context.getString(
+                    R.string.ai_daily_briefing_prompt_template,
+                    "",
+                    "",
+                    "en",
+                    EventPromptFormatter.wrapUntrusted("- 16:00-16:30: Standup @ Room 101"),
+                )
             }
         }
 }

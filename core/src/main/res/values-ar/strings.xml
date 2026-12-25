@@ -448,4 +448,13 @@
     <string name="shortcut_toggle_alarms">تبديل المنبهات</string>
     <string name="shortcut_pause_24h">إيقاف 24 ساعة</string>
     <string name="shortcut_offline_briefing">ملخص بدون إنترنت</string>
+    <string name="ai_agent_dnd_permission_required">يلزم الوصول إلى وضع "عدم الإزعاج". فعّله من إعدادات النظام.</string>
+    <string name="ai_focus_block_title">وقت تركيز (اقتراح الذكاء الاصطناعي)</string>
+    <string name="ai_focus_block_description">أنشأه مساعد الذكاء الاصطناعي للعمل بتركيز</string>
+    <string name="chat_tool_done">اكتمل الإجراء</string>
+    <string name="chat_image_attached">📎 تم إرفاق صورة</string>
+    <string name="cd_stop_generation">إيقاف الإجابة</string>
+    <string name="cd_copy_message">نسخ الرسالة</string>
+    <string name="cd_attach_image">إرفاق صورة</string>
+    <string name="cd_remove_attachment">إزالة المرفق</string>
 </resources>

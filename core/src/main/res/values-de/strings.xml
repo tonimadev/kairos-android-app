@@ -446,4 +446,13 @@
     <string name="shortcut_toggle_alarms">Alarme umschalten</string>
     <string name="shortcut_pause_24h">24 Std. pausieren</string>
     <string name="shortcut_offline_briefing">Offline-Briefing</string>
+    <string name="ai_agent_dnd_permission_required">Zugriff auf „Nicht stören“ ist erforderlich. Aktiviere ihn in den Systemeinstellungen.</string>
+    <string name="ai_focus_block_title">Fokuszeit (KI-Vorschlag)</string>
+    <string name="ai_focus_block_description">Vom KI-Assistenten für konzentriertes Arbeiten erstellt</string>
+    <string name="chat_tool_done">Aktion abgeschlossen</string>
+    <string name="chat_image_attached">📎 Bild angehängt</string>
+    <string name="cd_stop_generation">Antwort stoppen</string>
+    <string name="cd_copy_message">Nachricht kopieren</string>
+    <string name="cd_attach_image">Bild anhängen</string>
+    <string name="cd_remove_attachment">Anhang entfernen</string>
 </resources>

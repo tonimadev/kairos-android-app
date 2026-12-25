@@ -437,4 +437,13 @@
     <string name="shortcut_toggle_alarms">الارم ٹوگل کریں</string>
     <string name="shortcut_pause_24h">24 گھنٹے روکیں</string>
     <string name="shortcut_offline_briefing">آف لائن بریفنگ</string>
+    <string name="ai_agent_dnd_permission_required">"ڈسٹرب نہ کریں" تک رسائی درکار ہے۔ اسے سسٹم سیٹنگز میں فعال کریں۔</string>
+    <string name="ai_focus_block_title">فوکس کا وقت (AI کی تجویز)</string>
+    <string name="ai_focus_block_description">AI اسسٹنٹ نے توجہ سے کام کے لیے بنایا</string>
+    <string name="chat_tool_done">کارروائی مکمل ہوگئی</string>
+    <string name="chat_image_attached">📎 تصویر منسلک کی گئی</string>
+    <string name="cd_stop_generation">جواب روکیں</string>
+    <string name="cd_copy_message">پیغام کاپی کریں</string>
+    <string name="cd_attach_image">تصویر منسلک کریں</string>
+    <string name="cd_remove_attachment">منسلکہ ہٹائیں</string>
 </resources>

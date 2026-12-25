@@ -448,4 +448,13 @@
     <string name="shortcut_toggle_alarms">Toggle Alarms</string>
     <string name="shortcut_pause_24h">Pause 24h</string>
     <string name="shortcut_offline_briefing">Offline Briefing</string>
+    <string name="ai_agent_dnd_permission_required">Do Not Disturb access is required. Enable it in the system settings.</string>
+    <string name="ai_focus_block_title">Focus (AI suggestion)</string>
+    <string name="ai_focus_block_description">Created by the AI assistant for focused work</string>
+    <string name="chat_tool_done">Action completed</string>
+    <string name="chat_image_attached">📎 Image attached</string>
+    <string name="cd_stop_generation">Stop generating</string>
+    <string name="cd_copy_message">Copy message</string>
+    <string name="cd_attach_image">Attach image</string>
+    <string name="cd_remove_attachment">Remove attachment</string>
 </resources>

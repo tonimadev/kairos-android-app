@@ -447,4 +447,13 @@
     <string name="shortcut_toggle_alarms">Переключить будильники</string>
     <string name="shortcut_pause_24h">Пауза на 24 ч</string>
     <string name="shortcut_offline_briefing">Офлайн-сводка</string>
+    <string name="ai_agent_dnd_permission_required">Нужен доступ к режиму «Не беспокоить». Включите его в настройках системы.</string>
+    <string name="ai_focus_block_title">Фокус (предложение ИИ)</string>
+    <string name="ai_focus_block_description">Создано ИИ-помощником для сосредоточенной работы</string>
+    <string name="chat_tool_done">Действие выполнено</string>
+    <string name="chat_image_attached">📎 Изображение прикреплено</string>
+    <string name="cd_stop_generation">Остановить ответ</string>
+    <string name="cd_copy_message">Копировать сообщение</string>
+    <string name="cd_attach_image">Прикрепить изображение</string>
+    <string name="cd_remove_attachment">Удалить вложение</string>
 </resources>

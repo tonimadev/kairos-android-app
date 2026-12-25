@@ -448,4 +448,13 @@
     <string name="shortcut_toggle_alarms">Alternar Alarmes</string>
     <string name="shortcut_pause_24h">Pausar 24h</string>
     <string name="shortcut_offline_briefing">Resumo Offline</string>
+    <string name="ai_agent_dnd_permission_required">É necessário o acesso a Não perturbe. Ative-o nas configurações do sistema.</string>
+    <string name="ai_focus_block_title">Foco (sugestão da IA)</string>
+    <string name="ai_focus_block_description">Criado pelo assistente de IA para trabalho focado</string>
+    <string name="chat_tool_done">Ação concluída</string>
+    <string name="chat_image_attached">📎 Imagem anexada</string>
+    <string name="cd_stop_generation">Parar a resposta</string>
+    <string name="cd_copy_message">Copiar mensagem</string>
+    <string name="cd_attach_image">Anexar imagem</string>
+    <string name="cd_remove_attachment">Remover anexo</string>
 </resources>
